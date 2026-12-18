@@ -1,0 +1,5 @@
+{
+  "name": "toucan-sky-local",
+  "owner": { "name": "or-menachem" },
+  "plugins": [{ "name": "toucan-sky", "source": "./" }]
+}
