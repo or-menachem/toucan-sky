@@ -74,6 +74,9 @@ const DEBUG_FILE = '.debug'
 const workshop = atom({ plugin: 'toucan-sky', key: 'workshop' } as const, false, {
   shape: 'workshop-1',
 })
+const deaf = atom({ plugin: 'toucan-sky', key: 'deaf' } as const, false, {
+  shape: 'deaf-1',
+})
 const flocks = atom({ plugin: 'toucan-sky', key: 'flocks' } as const, NO_FLOCKS, {
   shape: 'flocks-1',
 })
@@ -534,6 +537,7 @@ export const register: Register = on => {
     const isQuiet = (await $.store.get(QUIET)) === true
     await update($, view, was => ({ ...was, isQuiet }))
     await update($, feeling, () => CALM)
+    await update($, deaf, () => false)
     const hasDebug = await $.fs.exists(`${$.plugin.root}/${DEBUG_FILE}`).catch(() => false)
     await update($, workshop, () => hasDebug)
     if (!hasDebug) {
@@ -621,6 +625,14 @@ export const register: Register = on => {
     }
 
     return result
+  })
+
+  // A cloud session runs no `Client`, and the app writes an error where one is.
+  // It asks for a new drawing after this, and that one does without them.
+  on('ui.fault', { component: 'Pane' }, async ($, e, next) => {
+    await update($, deaf, () => true)
+
+    return next(e)
   })
 
   // A click on the picture: whoever sits there squawks and does a trick.
@@ -750,6 +762,7 @@ export const register: Register = on => {
 
     const seen = await read($, view)
     const isWidget = e.props.placement === 'widget'
+    const isDeaf = await read($, deaf)
 
     if (seen.isAlbum && e.surface === 'desktop' && !isWidget) {
       const { Box, Button, Client, Svg, Text } = $.ui.resolve(e)
@@ -811,9 +824,11 @@ export const register: Register = on => {
                       />
                     </Box>
                   ))}
-                  <Box position="absolute" top={0} bottom={0} left={0} right={0}>
-                    <Client key={`cards-${first + row * ACROSS}${fresh(first + row * ACROSS, ACROSS)}`} module="./touch.tsx" width="100%" height="100%" />
-                  </Box>
+                  {!isDeaf && (
+                    <Box position="absolute" top={0} bottom={0} left={0} right={0}>
+                      <Client key={`cards-${first + row * ACROSS}${fresh(first + row * ACROSS, ACROSS)}`} module="./touch.tsx" width="100%" height="100%" />
+                    </Box>
+                  )}
                 </Box>
                 <Box flexDirection="row" justifyContent="space-between">
                   {four.map(species => {
@@ -860,7 +875,7 @@ export const register: Register = on => {
     const alt = now.isParty
       ? 'TOUCAN PARTY! The whole flock dances in hats under a disco ball, with fireworks, lasers and one giant toucan'
       : `A pixel-art sky between two trees with ${flockSize(now.count)}${day.length > 0 ? `, dressed up for ${day.join(' and ')}` : ''}`
-    const Client = e.surface === 'desktop' ? $.ui.resolve(e).Client : null
+    const Client = e.surface === 'desktop' && !isDeaf ? $.ui.resolve(e).Client : null
     const found = tally(await read($, flocks)).filter(n => n > 0).length
     const touch = Client !== null && !isWidget && (
       <Box {...over}>
@@ -937,6 +952,13 @@ export const register: Register = on => {
         {sky}
         {lines}
         <Box flexDirection="row" gap={1} flexWrap="wrap">
+          {isDeaf && (
+            <Button
+              key="album"
+              label={`Album · ${found} of ${TOUCANS.length}`}
+              onPress={() => update($, view, was => ({ ...was, isAlbum: true, species: null, trick: null }))}
+            />
+          )}
           <Button
             key="sound"
             label={seen.isQuiet ? 'Sound off' : 'Sound on'}

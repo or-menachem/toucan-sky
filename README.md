@@ -53,7 +53,7 @@ In the Claude desktop app: click **+** next to the prompt box, then **Plugins**,
 
 The panel opens with each session. `/toucans` opens it again if you closed it.
 
-The picture needs the Claude desktop app's Code tab, and so do the album and the clicks. In a terminal the panel shows the same figures as text. Claude reports the weekly limit with a reply, so the sky may be empty until the first one, and it stays empty on an account with no weekly limit. The little tree needs a 5-hour limit in the same way.
+The picture needs the Claude desktop app's Code tab, and so do the album and the clicks. In a cloud session the toucans can't be clicked, and the album opens from a button under the picture. In a terminal the panel shows the same figures as text. Claude reports the weekly limit with a reply, so the sky may be empty until the first one, and it stays empty on an account with no weekly limit. The little tree needs a 5-hour limit in the same way.
 
 ## Good to know
 

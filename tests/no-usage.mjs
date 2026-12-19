@@ -13,7 +13,7 @@ const CALLS = [
 ]
 const HEARS = [
   'session.start', 'session.measure', 'command.run', 'turn.start',
-  'turn.complete', 'tool.call', 'ui.message', 'ui.render',
+  'turn.complete', 'tool.call', 'ui.fault', 'ui.message', 'ui.render',
 ]
 
 const root = fileURLToPath(new URL('..', import.meta.url))

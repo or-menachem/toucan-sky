@@ -94,6 +94,8 @@ declare module 'claude-code' {
       debug: Shaped<Debug>
       /** Whether this copy has the debug menu at all. */
       workshop: Shaped<boolean>
+      /** Whether the app cannot hear clicks on the picture here, as in a cloud session. */
+      deaf: Shaped<boolean>
       flocks: Shaped<Flocks>
       view: Shaped<View>
       feeling: Shaped<Feeling>

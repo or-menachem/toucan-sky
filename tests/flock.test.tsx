@@ -5,6 +5,7 @@ import type { On } from 'claude-code'
 import { MAX_TOUCANS, backdrop, partyBackdrop, portrait, toucans, toucansFor } from '../hooks/scene'
 import { PERCHES, TRICKS, flights, flock, plan, roomOf, toucanAt, whereIs } from '../hooks/flock'
 import type { Flock } from '../hooks/flock'
+import { register } from '../hooks/register'
 import { NO_FLOCKS, comes, grow, isFlocks, tally } from '../hooks/album'
 import { HOLIDAYS, holidaysAt } from '../hooks/holiday'
 import { forecast, isLastCall } from '../hooks/pace'
@@ -883,6 +884,44 @@ test('a session that opens after the reset finds a sprout, with nothing to carry
   expect(String(flockNow?.alt)).toMatch(/Little tree: 0%/)
   expect(String(flockNow?.source).includes('class="pull"')).toBe(false)
   await ui.unmount()
+})
+
+test('where the app cannot hear clicks, the album opens from a button instead', async ($, on) => {
+  world(on, reading(40))
+  // As the app's word that a click layer failed leaves it: see the next test.
+  on('state.get', (_, e, next) =>
+    e.key === 'deaf' ? { value: { value: { shape: 'deaf-1', value: true }, version: 1 } } : next(e),
+  )
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.findAll({ type: 'Client' })).length).toBe(0)
+  // Nor is there a picture of a button that does nothing.
+  expect((await ui.findAll({ type: 'Svg' })).length).toBe(3)
+  await ui.press({ key: 'album' })
+  expect((await ui.findAll({ type: 'Svg' })).length).toBe(20)
+  expect((await ui.findAll({ type: 'Client' })).length).toBe(0)
+  await ui.press({ key: 'card-0' })
+  expect((await ui.findAll({ type: 'Svg' })).length).toBe(21)
+  await ui.unmount()
+})
+
+test('a click layer that fails is remembered, and so left out', async () => {
+  type Hook = ($: unknown, e: unknown, next: (e: unknown) => unknown) => Promise<unknown>
+  const hooks = new Map<string, Hook>()
+  register(((event: string, ...rest: unknown[]) => void hooks.set(event, rest.at(-1) as Hook)) as never, {} as never)
+  const sets: string[] = []
+  const state = {
+    get: async () => ({ value: undefined, version: 0 }),
+    set: async (...args: unknown[]) => {
+      sets.push(JSON.stringify(args))
+
+      return { isSet: true, version: 1 }
+    },
+  }
+  const heard = await hooks.get('ui.fault')?.({ state }, { element: 'touch', phase: 'load' }, () => 'heard')
+  expect(heard).toBe('heard')
+  expect(sets.length).toBe(1)
+  expect(sets[0]).toMatch(/deaf.*true/)
 })
 
 test('a copy without the private file has no debug menu', async ($, on) => {
