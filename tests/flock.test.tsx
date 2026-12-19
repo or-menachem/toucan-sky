@@ -597,6 +597,10 @@ test('a clicked toucan squawks, does a trick once and says who it is', async ($,
   await start($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.resize({ in: 'touch', columns: 110, rows: 50 })
+  // The app gives a layer the height of what it draws: less than the picture's
+  // height here, and most of the picture would not hear a click.
+  const layer = await ui.find({ in: 'touch', type: 'Box' })
+  expect(Number(layer?.props.height) >= 100).toBe(true)
   const [one] = flights(10, localSeconds(NOW), false)
   const { x, y, isLeft } = whereIs(one as NonNullable<typeof one>, 0)
   const click = (px: number, py: number) =>
