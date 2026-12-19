@@ -37,6 +37,16 @@ export type Week = {
   birds: readonly number[]
 }
 
+/** The little tree: how much of the five-hour limit is used. */
+export type Tree = {
+  reading: Reading | null
+  /** What it shows now: 0 once the five hours of the reading are over. */
+  percent: number
+  minutesLeft: number | null
+  /** The tree that is being carried away: how far it had grown, and since when. */
+  carry: { percent: number; at: number } | null
+}
+
 /** What the debug sliders ask for, in this session alone; null follows the real thing. */
 export type Debug = {
   isOpen: boolean
@@ -47,6 +57,9 @@ export type Debug = {
   from: number
   holiday: Holiday | null
   isLastCall: boolean
+  /** The five-hour limit, for the little tree. */
+  tree: number | null
+  carry: Tree['carry']
 }
 
 /** What the person has open, and the toucan they clicked last. */
@@ -77,6 +90,7 @@ declare module 'claude-code' {
   interface PluginState {
     'toucan-sky': {
       week: Shaped<Week>
+      tree: Shaped<Tree>
       debug: Shaped<Debug>
       flocks: Shaped<Flocks>
       view: Shaped<View>

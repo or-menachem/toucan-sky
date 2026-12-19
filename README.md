@@ -8,6 +8,7 @@ A pixel-art panel for Claude Code that fills with toucans as you use your weekly
 - **100 different toucans to collect**, from common to legendary. The book in the corner of the picture is the album: it keeps everyone who ever came, and the same one can come again.
 - **Click a toucan** and it squawks and does a trick. **Sound on** under the picture turns the squawks off.
 - **They keep busy.** They juggle, read, nap, play the ukulele, do backflips, and every so often fly off to another spot. They type along while Claude works, cheer when it is done, and take fright when something fails.
+- **A little tree shows the 5-hour limit.** It grows from a sprout, bears fruit that the toucans come to eat, and glows a little when the limit is used up. At the reset the toucans pull it up and carry it away, and a new sprout comes up.
 - **The sky follows your clock**, with the sun by day and the moon by night.
 - **The sign in the middle** shows how much of the week you have used, and counts down to the reset.
 - **The forecast** below says where the week ends at this pace, or when you run out.
@@ -52,13 +53,13 @@ In the Claude desktop app: click **+** next to the prompt box, then **Plugins**,
 
 The panel opens with each session. `/toucans` opens it again if you closed it.
 
-The picture needs the Claude desktop app's Code tab, and so do the album and the clicks. In a terminal the panel shows the same figures as text. Claude reports the weekly limit with a reply, so the sky may be empty until the first one, and it stays empty on an account with no weekly limit.
+The picture needs the Claude desktop app's Code tab, and so do the album and the clicks. In a terminal the panel shows the same figures as text. Claude reports the weekly limit with a reply, so the sky may be empty until the first one, and it stays empty on an account with no weekly limit. The little tree needs a 5-hour limit in the same way.
 
-**Debug** under the picture opens two sliders above the prompt, for the time of day and the usage, and a button for each holiday and for last call, to see any sky you like. They change nothing but what you see, and add nothing to the album.
+**Debug** under the picture opens three sliders above the prompt, for the time of day, the usage and the little tree, and a button for each holiday, for last call and for the reset of the tree, to see any sky you like. They change nothing but what you see, and add nothing to the album.
 
 ## Good to know
 
-- It sends nothing anywhere. In Claude Code's own plugin storage on your computer it keeps your last weekly percentage, the reset time and when it was read, which toucans came in which week, whether the sound is off, and the last week it called last call.
+- It sends nothing anywhere. In Claude Code's own plugin storage on your computer it keeps your last weekly and 5-hour percentages, their reset times and when they were read, which toucans came in which week, whether the sound is off, and the last week it called last call.
 - The party is bright and full of movement. Its big color changes are slow, with no strobing.
 
 ## Change it

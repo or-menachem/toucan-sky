@@ -156,6 +156,12 @@ const PARTS: Readonly<Record<Holiday, (day: number) => Parts>> = {
   }),
 }
 
+/** What hangs in the trees on the day, for the little one. */
+export const hangings = (today: readonly Today[]): readonly string[] =>
+  today.flatMap(({ id }) =>
+    id === 'christmas' ? [1, 2, 3].map(i => bit(id, i)) : id === 'shavuot' ? [0, 1].map(i => bit(id, i)) : [],
+  )
+
 /** What is behind everything in the grass, what stands there, and what is in the air. */
 export const festive = (today: readonly Today[]): Required<Parts> => {
   const out = { behind: '', front: '', air: '' }

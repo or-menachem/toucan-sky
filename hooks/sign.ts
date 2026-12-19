@@ -46,6 +46,9 @@ const BIG: Readonly<Record<string, string>> = {
   ' ': '',
 }
 const SMALL: Readonly<Record<string, string>> = {
+  '0': '####.##.##.####', '1': '.#.##..#..#.###', '2': '###..#####..###', '3': '###..#.##..####',
+  '4': '#.##.####..#..#', '5': '####..###..####', '6': '####..####.####', '7': '###..#.#..#..#.',
+  '8': '####.#####.####', '9': '####.####..####', '%': '#.#..#.#.#..#.#', M: '#.########.##.#',
   A: '.#.#.#####.##.#', E: '####..##.#..###', F: '####..##.#..#..', G: '.###..#.##.#.##',
   H: '#.##.#####.##.#', I: '###.#..#..#.###', K: '#.##.###.#.##.#', N: '##.#.##.##.##.#',
   R: '##.#.###.#.##.#', S: '.###...#...###.', T: '###.#..#..#..#.', W: '#.##.#######.##',
@@ -153,10 +156,26 @@ export const countdown = (minutes: number): string => {
       : rest
 }
 
+/** A few small, faint words about `x`, with their feet at `y`. */
+const note = ({ words, x, y }: Note): string => {
+  const wide = words.length * 4 - 1
+  const left = Math.round(x - wide / 2)
+
+  // No shadow under letters this small: they stand on a faint plate instead.
+  return (
+    `<path fill="#1b1f3a" opacity=".3" d="M${left - 2} ${y - 7}h${wide + 4}v9h-${wide + 4}z"/>` +
+    `<path fill="#ffffff" opacity=".85" d="${letters(words, y - 5, 1, false, left)}"/>`
+  )
+}
+
+/** What the little tree says of itself. */
+export type Note = { words: string; x: number; y: number }
+
 /** `percent` is null before the first reading, `left` (seconds) when no reset is known. */
 export const sign = (
   percent: number | null,
   left: number | null,
+  small: Note | null = null,
 ): string => {
   const number = percent === null ? '--%' : `${Math.round(percent)}%`
   const words =
@@ -168,5 +187,5 @@ export const sign = (
         : text(percent === null ? 'WAITING' : 'FRESH WEEK', 55, 1, false, '#ffffff')
     }</g>`
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" ${FRAME}><style>${SIGN_CSS}</style><path fill="#1b1f3a" opacity=".6" d="M116 31h128v1h1v36h-1v1h-128v-1h-1v-36h1z"/>${words}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" ${FRAME}><style>${SIGN_CSS}</style><path fill="#1b1f3a" opacity=".6" d="M116 31h128v1h1v36h-1v1h-128v-1h-1v-36h1z"/>${words}${small === null ? '' : note(small)}</svg>`
 }

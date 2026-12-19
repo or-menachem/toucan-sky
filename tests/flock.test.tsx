@@ -9,6 +9,8 @@ import { NO_FLOCKS, comes, grow, isFlocks, tally } from '../hooks/album'
 import { HOLIDAYS, holidaysAt } from '../hooks/holiday'
 import { forecast, isLastCall } from '../hooks/pace'
 import { TOUCANS } from '../hooks/species'
+import { SAPLINGS } from '../hooks/sapling'
+import { CARRY_S, growthAt, noteAt, spotsAt, topAt } from '../hooks/tree'
 import { partySign } from '../hooks/party'
 import { countdown, sign } from '../hooks/sign'
 import { FRAME } from '../hooks/frame'
@@ -38,11 +40,15 @@ const look = (count: number, more: Partial<Flock> = {}): Flock => ({
   seed: 43_200,
   elapsed: 0,
   isParty: false,
-  days: [],
+  today: [],
+  tree: null,
   mood: 'calm',
   trick: null,
   ...more,
 })
+
+/** The picture of it, at noon. */
+const drawn = (one: Flock, words: string | null = null) => toucans(one, 43_200, words)
 
 const world = (
   on: On,
@@ -295,7 +301,7 @@ test('no toucan sits on top of another, nor out of the picture', () => {
 })
 
 test('another moment gives the flock other things to do', () => {
-  const at = (seed: number) => toucans(look(6, { seed }))
+  const at = (seed: number) => drawn(look(6, { seed }))
   expect(at(100)).toBe(at(100))
   expect(at(100) === at(1000)).toBe(false)
 })
@@ -305,7 +311,7 @@ test('the scene and the sign over it are both 11 wide to 10 high', () => {
   const [, w, h] = /viewBox="\S+ \S+ (\d+) (\d+)"/.exec(FRAME) ?? []
   expect(Number(width) / Number(height)).toBe(1.1)
   expect(Number(w) / Number(h)).toBe(1.1)
-  for (const picture of [backdrop({ count: 3, seconds: 0, today: [], isLastCall: false }), partyBackdrop(), toucans(look(3)), sign(4, 1000), partySign(100, 1000)]) {
+  for (const picture of [backdrop({ count: 3, seconds: 0, today: [], isLastCall: false }), partyBackdrop(), drawn(look(3)), sign(4, 1000), partySign(100, 1000)]) {
     expect(picture.includes(FRAME)).toBe(true)
   }
 })
@@ -332,19 +338,25 @@ test('the party goes on where it was when its sign is drawn again', () => {
 
 test('every picture fits the size a surface draws', () => {
   const pictures: string[] = [partyBackdrop()]
+  const PARTS = [{ id: 'purim', day: 1 }, { id: 'christmas', day: 1 }] as const
   const twoDays = [{ id: 'hanukkah', day: 8 }, { id: 'christmas', day: 1 }] as const
   for (let week = 0; week < 40; week++) {
     const birds = Array.from({ length: MAX_TOUCANS }, (_, i) => comes(week * 168, i, []))
     const mood = week % 2 === 0 ? 'calm' : 'cheer'
+    const carry = { percent: 100, elapsed: week / 4 }
     pictures.push(
-      toucans(look(0, { birds, isParty: true, seed: week * 991 })),
-      toucans(
-        look(0, { birds, seed: week * 991, mood, days: ['purim', 'christmas'], trick: { bird: 3, number: week } }),
+      drawn(look(0, { birds, seed: week * 991, mood: 'work', today: PARTS, tree: { percent: week * 2.6, carry } }), 'LAST CALL! 100% LEFT'),
+      drawn(look(0, { birds, isParty: true, seed: week * 991, tree: { percent: 100, carry } })),
+    )
+    pictures.push(
+      drawn(look(0, { birds, isParty: true, seed: week * 991 })),
+      drawn(
+        look(0, { birds, seed: week * 991, mood, today: PARTS, trick: { bird: 3, number: week }, tree: { percent: week * 2.6, carry: null } }),
         'LAST CALL! 100% LEFT',
       ),
     )
   }
-  pictures.push(toucans(look(0, { birds: Array.from({ length: MAX_TOUCANS }, (_, i) => 76 + i) })))
+  pictures.push(drawn(look(0, { birds: Array.from({ length: MAX_TOUCANS }, (_, i) => 76 + i) })))
   for (const id of HOLIDAYS) {
     pictures.push(backdrop({ count: MAX_TOUCANS, seconds: 70_000, today: [{ id, day: 8 }], isLastCall: true }))
   }
@@ -386,7 +398,7 @@ test('the picture follows a slider while it is still held, and closing undoes it
   expect(await band.find({ type: 'Client' })).toBeUndefined()
 
   await ui.press({ key: 'debug' })
-  expect((await band.findAll({ type: 'Client' })).length).toBe(2)
+  expect((await band.findAll({ type: 'Client' })).length).toBe(3)
   // In the panel itself nothing would be drawn while the mouse is down: there is
   // only what hears the clicks.
   expect((await ui.findAll({ type: 'Client' })).length).toBe(1)
@@ -660,14 +672,24 @@ test('the album holds who came, page by page, and the rest as shadows', async ($
   for (let page = 0; page < Math.floor(mine / 20); page++) {
     await ui.press({ key: 'next' })
   }
+  const before = await ui.find({ key: `card-${mine}` })
+  expect(before).toBeDefined()
   await ui.press({ key: `card-${mine}` })
   expect(await ui.find({ type: 'Text', text: TOUCANS[mine]?.words })).toBeDefined()
   expect(sounds).toBe(1)
   // A press on a picture does what one on its name does.
-  const row = `cards-${mine - (mine % 4)}`
+  // What was clicked is drawn under a new name each time: as it was it would keep
+  // the focus, and the app would scroll back to it against the wheel.
+  const named = async (start: string) =>
+    (/"key":"([^"]+)"/.exec(JSON.stringify(await ui.drawn()).split('"key":"').find(one => one.startsWith(start))?.replace(/^/, '"key":"') ?? '') ?? [])[1] ?? ''
+  const first = `cards-${mine - (mine % 4)}`
+  const row = await named(first)
+  expect(row).toMatch(new RegExp(`^${first}-\\d+$`))
+  expect(await ui.find({ key: `card-${mine}` })).toBeUndefined()
   await ui.resize({ in: row, columns: 100, rows: 10 })
   await ui.pointer({ in: row, type: 'down', button: 'left', x: (mine % 4) * 25 + 12, y: 4 })
   expect(sounds).toBe(2)
+  expect((await named(first)) === row).toBe(false)
   await ui.press({ key: 'sky' })
   expect(await ui.find({ type: 'Text', text: /^10 toucans/ })).toBeDefined()
   await ui.unmount()
@@ -752,5 +774,130 @@ test('every trick moves, and stands still for those who want no motion', () => {
     const { body } = flock(look(4, { trick: { bird: 2, number } }))
     expect(body.split(`class="k ${trick}"`).length).toBe(2)
   })
-  expect(toucans(look(4)).includes('prefers-reduced-motion')).toBe(true)
+  expect(drawn(look(4)).includes('prefers-reduced-motion')).toBe(true)
+})
+
+const five = ($: Engine, percentUsed: number, left: number, at = NOW) =>
+  $.session.measure({
+    context: { window: 200000 },
+    rateLimits: [
+      { kind: 'five_hour', percentUsed, resetsAt: new Date(at + left).toISOString() },
+      { kind: 'seven_day', percentUsed: 40, resetsAt: new Date(NOW + 2 * DAY).toISOString() },
+    ],
+    changed: ['rateLimits'],
+  })
+const HOUR = 3_600_000
+
+test('the little tree only ever grows, stays small, and bears fruit from a third on', () => {
+  let was = growthAt(0)
+  expect(was).toEqual({ stage: 0, fruits: 0, isFeast: false, isFull: false })
+  for (let percent = 0; percent <= 100; percent++) {
+    const now = growthAt(percent)
+    expect(now.stage >= was.stage && now.fruits >= was.fruits).toBe(true)
+    // Below the sign, whose lower edge is at 68, and its words with it.
+    expect(topAt(percent) > 110 && noteAt(percent).y > 90).toBe(true)
+    was = now
+  }
+  expect(was).toEqual({ stage: SAPLINGS.length - 1, fruits: 9, isFeast: true, isFull: true })
+  expect(growthAt(34).fruits).toBe(0)
+  expect(drawn(look(5, { tree: { percent: 100, carry: null } })).includes('class="full"')).toBe(true)
+  expect(drawn(look(5, { tree: { percent: 99, carry: null } })).includes('class="full"')).toBe(false)
+})
+
+test('toucans come to eat, one at a time at each place, and are back for their next move', () => {
+  const spots = spotsAt(80)
+  expect(spotsAt(20).length).toBe(0)
+  let eaten = 0
+  for (let seed = 0; seed < 30_000; seed += 997) {
+    for (const count of [1, 8, 24]) {
+      const all = flights(count, seed, false, spots)
+      const meals = all.flatMap(one => one.meals.map(([time, spot]) => ({ one, time, spot })))
+      eaten += meals.length
+      for (const { one, time, spot } of meals) {
+        const { feet } = spots[spot] as (typeof spots)[number]
+        const at = whereIs(one, time)
+        expect(Math.hypot(at.x - feet[0], at.y - feet[1]) < 5).toBe(true)
+        for (const other of meals) {
+          expect(other.one === one || other.spot !== spot || Math.abs(other.time - time) > 8).toBe(true)
+        }
+      }
+      for (const { way } of all) {
+        way.forEach(([time], i) => expect(time >= (way[i - 1]?.[0] ?? 0)).toBe(true))
+      }
+    }
+  }
+  expect(eaten > 50).toBe(true)
+  expect(flights(8, 5, true, spots).some(one => one.meals.length > 0)).toBe(false)
+})
+
+test('the tree wears the colors of the hour and the holiday, as the land does', () => {
+  const at = (seconds: number, today: Flock['today']) =>
+    toucans(look(0, { today, tree: { percent: 60, carry: null } }), seconds)
+  expect(at(0, []) === at(43_200, [])).toBe(false)
+  const colors = new Set(
+    ([[], [{ id: 'halloween', day: 1 }], [{ id: 'christmas', day: 1 }], [{ id: 'rosh-hashanah', day: 1 }]] as const).map(today => at(43_200, today)),
+  )
+  expect(colors.size).toBe(4)
+})
+
+test('when the five hours start over the tree is carried off once, and a sprout stands there', async ($, on) => {
+  const clock = world(on)
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const flockNow = async () => (await ui.findAll({ type: 'Svg' })).at(-3)?.props
+  // Not known, not drawn.
+  expect(String((await flockNow())?.alt).includes('tree')).toBe(false)
+  await five($, 72, SOON)
+  expect(String((await flockNow())?.alt)).toMatch(/Little tree: 72% of the 5-hour limit used, resets in 10m/)
+  expect(String((await flockNow())?.source).includes('class="pull"')).toBe(false)
+
+  await clock.advance(SOON + 5_000)
+  expect(String((await flockNow())?.source).includes('class="pull"')).toBe(true)
+  expect(String((await flockNow())?.alt)).toMatch(/Little tree: 0%/)
+  // Clicks wait until they are back.
+  await ui.resize({ in: 'touch', columns: 110, rows: 100 })
+  const source = (await flockNow())?.source
+  for (let y = 30; y < 95; y += 8) {
+    await ui.pointer({ in: 'touch', type: 'down', button: 'left', x: 55, y })
+  }
+  expect((await flockNow())?.source === source).toBe(true)
+  await clock.advance(CARRY_S * 1000)
+  expect(String((await flockNow())?.source).includes('class="pull"')).toBe(false)
+
+  // The first reading of the new five hours is no second reset.
+  await five($, 2, 5 * HOUR, NOW + SOON + 30_000)
+  expect(String((await flockNow())?.source).includes('class="pull"')).toBe(false)
+  expect(String((await flockNow())?.alt)).toMatch(/Little tree: 2%/)
+  await ui.unmount()
+})
+
+test('a session that opens after the reset finds a sprout, with nothing to carry', async ($, on) => {
+  on('store.get', (_, e) => ({ value: e.key === 'five-1' ? reading(90, NOW - HOUR, -SOON) : undefined }))
+  on('store.set', () => ({ value: undefined }))
+  world(on, undefined, false)
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const flockNow = (await ui.findAll({ type: 'Svg' })).at(-3)?.props
+  expect(String(flockNow?.alt)).toMatch(/Little tree: 0%/)
+  expect(String(flockNow?.source).includes('class="pull"')).toBe(false)
+  await ui.unmount()
+})
+
+test('the debug button plays the reset, and then it is over', async ($, on) => {
+  const clock = world(on)
+  await start($)
+  await five($, 72, HOUR)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const isCarried = async () =>
+    String((await ui.findAll({ type: 'Svg' })).at(-3)?.props.source).includes('class="pull"')
+  await ui.press({ key: 'debug' })
+  await band.press({ key: 'tree-reset' })
+  expect(await isCarried()).toBe(true)
+  await clock.advance(CARRY_S * 1000 + 100)
+  expect(await isCarried()).toBe(false)
+  await band.press({ key: 'live' })
+  expect(String((await ui.findAll({ type: 'Svg' })).at(-3)?.props.alt)).toMatch(/Little tree: 72%/)
+  await band.unmount()
+  await ui.unmount()
 })

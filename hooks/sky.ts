@@ -2,6 +2,8 @@ import * as art from './art'
 import { TOP } from './frame'
 
 const DAY = 86_400
+// The first of `art.GROUND`: six for leaves and five for bark.
+const TREE_INKS = 11
 const NIGHT = ['#10174a', '#4353a8'] as const
 const DAWN = ['#5a78cc', '#ffc9a3'] as const
 const NOON = ['#2f9df0', '#c9f3ff'] as const
@@ -144,6 +146,42 @@ export const groundCss = (colors: Readonly<Record<number, string>>): string =>
     .map(([i, color]) =>
       frames(`g${String.fromCharCode(97 + Number(i))}`, DARK, value => `stroke:${mix(color, '#17205e', value * 0.46)}`),
     )
+    .join('')
+
+const NIGHT_BLUE = '#17205e'
+const NIGHTFALL = 0.46
+
+/**
+ * The same day and night for what stands in another picture than the land:
+ * the land's colors, changed as `groundCss` does, and some `inks` by name.
+ */
+export const dayCss = (
+  colors: Readonly<Record<number, string>>,
+  inks: readonly (readonly [name: string, color: string])[],
+): string => {
+  const all = [
+    ...art.GROUND.slice(0, TREE_INKS).map((color, i) => [`g${String.fromCharCode(97 + i)}`, colors[i] ?? color] as const),
+    ...inks,
+  ]
+
+  return (
+    `.t{animation:none ${DAY}s linear var(--now) infinite}` +
+    all
+      .map(([name, color]) =>
+        `.${name}{stroke:${color};animation-name:${name}}` +
+        frames(name, DARK, value => `stroke:${mix(color, NIGHT_BLUE, value * NIGHTFALL)}`),
+      )
+      .join('')
+  )
+}
+
+/** And the same for the party, at any hour. */
+export const partyTreeCss = (inks: readonly (readonly [name: string, color: string])[]): string =>
+  [
+    ...art.GROUND.slice(0, TREE_INKS).map((color, i) => [`g${String.fromCharCode(97 + i)}`, color] as const),
+    ...inks,
+  ]
+    .map(([name, color]) => `.${name}{stroke:${mix(color, '#4a1a8a', 0.34)}}`)
     .join('')
 
 /** The last evening of the week: a sunset over whatever sky there is. */

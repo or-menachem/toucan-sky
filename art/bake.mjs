@@ -126,6 +126,30 @@ function trees() {
   canopy(s, [[348, 58, 20], [300, 60, 19], [268, 46, 17], [246, 34, 13], [326, 42, 24], [288, 28, 23], [354, 24, 24], [318, 12, 24], [266, 16, 18], [346, -10, 24], [304, -16, 24], [274, -8, 17], [332, -38, 20], [300, -42, 13], [206, 100, 7], [237, 146, 6]])
   return s
 }
+// ---- The little fruit tree behind the log, from a sprout to full grown. Its foot
+// is at the bottom, in the middle. It has the big trees' leaves and bark, so it
+// turns blue at night and dresses for the holidays as they do.
+const STAGES = 12
+function sapling(k) {
+  const t = k / (STAGES - 1), high = Math.round(10 + 62 * t ** .85), rx = Math.round(4 + 23 * t ** .9), ry = Math.round(rx * .78)
+  const s = new Px(68, 84), x = 34, foot = 84, mid = foot - high + ry
+  seed = 91 + k * 13
+  if (k === 0) {
+    s.rows(x - 5, foot - 10, ['.ll.....ll.', 'lmml...lmml', 'mmdm..lmdm.', '.mdd.lmdd..', '...ddsdd...', '.....s.....', '.....s.....', '.....s.....', '.....s.....', '.....s.....'], { l: LEAF[5], m: LEAF[4], d: LEAF[3], s: LEAF[2] })
+    return { s, high, rx, ry }
+  }
+  const wide = 1.5 + 5.5 * t
+  limb(s, x + .5, mid, x + .5, foot, wide, wide + 2.5 * t)
+  if (k > 4) { limb(s, x - 1, foot - 2, x - 4 - 2 * t, foot, 2, 2); limb(s, x + 2, foot - 2, x + 5 + 2 * t, foot, 2, 2) }
+  const parts = k < 3 ? [[0, 0, .95]] : k < 6 ? [[-.42, .2, .62], [.42, .24, .6], [0, -.28, .68]] : [[-.56, .3, .46], [.56, .34, .46], [0, .34, .5], [-.36, -.2, .52], [.38, -.16, .5], [0, -.48, .5]]
+  const blobs = parts.map(([a, b, r]) => [x + a * rx, mid + b * ry, r * rx * .86])
+  if (k < 4) {
+    // Too small for the big trees' leaves.
+    for (const [cx, cy, r] of blobs) s.fill((a, b) => ((a - cx) / (r * 1.15)) ** 2 + ((b - cy) / r) ** 2 <= 1, (a, b) => LEAF[Math.max(1, Math.min(5, Math.floor(3.4 - ((a - x) * .5 + (b - mid)) / ry * 1.5 + (rnd() - .5) * 1.5)))])
+  } else canopy(s, blobs)
+  return { s, high, rx, ry }
+}
+
 function land() {
   const s = new Px(360, 240)
   const far = x => 172 + 9 * Math.sin(x / 38) + 5 * Math.sin(x / 15 + 1), near = x => 190 + 6 * Math.sin(x / 50 + 2) + 2 * Math.sin(x / 13)
@@ -285,3 +309,14 @@ for (const [k, d] of Object.entries(drawHolidays(Px, sprite, INKS))) hs += `  ${
 hs += '} as const satisfies Readonly<Record<string, Decor>>\n'
 writeFileSync(fileURLToPath(new URL('../hooks/decor.ts', import.meta.url)), hs)
 console.log('holidays', hs.length)
+
+// ---- The little tree.
+{
+  const FRUIT = ['..g.', '.hb.', 'hbbb', 'bbbd', '.dd.']
+  const of = rows => { let out = ''; for (const c of 'hbdg') { let p = ''; rows.forEach((r, y) => { for (const m of r.matchAll(new RegExp(c + '+', 'g'))) p += `M${m.index} ${y}h${m[0].length}` }); out += `<path class="t q${c}" d="${p}"/>` } return out }
+  let ts = '// Written by art/bake.mjs. Edit that file and run it again.\n/** From sprout to full grown: how high it is, and half the width and height of its crown. The foot is at (34, 84). */\nexport const SAPLINGS: readonly { high: number; rx: number; ry: number; body: string }[] = [\n'
+  for (let k = 0; k < STAGES; k++) { const { s, high, rx, ry } = sapling(k); ts += `  { high: ${high}, rx: ${rx}, ry: ${ry}, body: '${s.svg(SCENERY)}' },\n` }
+  ts += `]\nexport const FRUIT =\n  '${of(FRUIT)}'\nexport const BITTEN =\n  '${of(['..g.', '.h..', 'hb..', 'bb..', '.d..'])}'\n`
+  writeFileSync(fileURLToPath(new URL('../hooks/sapling.ts', import.meta.url)), ts)
+  console.log('little tree', ts.length)
+}

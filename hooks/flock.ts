@@ -1,7 +1,10 @@
 import * as art from './art'
 import { dice, pick } from './dice'
 import type { Holiday } from './holiday'
+import type { Today } from './holiday'
 import { GEAR, PATTERNS, TOUCANS } from './species'
+import { CARRY_S, frames, put, spotsAt, tree, tripOf } from './tree'
+import type { Meals, Spot, Stop } from './tree'
 
 type Point = readonly [x: number, y: number]
 
@@ -238,23 +241,34 @@ export const plan = (
   return { moves, length: time + 4 }
 }
 
-type Stop = readonly [time: number, css: string]
-const frames = (name: string, length: number, stops: readonly Stop[]) => {
-  const rules = new Map<string, string[]>()
-  for (const [time, css] of stops) {
-    const at = `${Number(((time / length) * 100).toFixed(2))}%`
-    rules.set(css, [...(rules.get(css) ?? []), at])
-  }
-
-  return `@keyframes ${name}{${[...rules].map(([css, at]) => `${at.join()}{${css}}`).join('')}}`
-}
-
-const put = ([x, y]: readonly [number, number]) =>
-  `translate:${Math.round(x)}px ${Math.round(y)}px`
 // On its perch a toucan looks to the middle; in the air, where it is going.
 const face = (isLeft: boolean) => `scale:${isLeft ? -1 : 1} 1`
 
 const COLORS = ['#ff5d9e', '#4ac8ff', '#9a6bff', '#ff9f40', '#3fcf7f']
+
+// Which of a row's flights go by the tree: every other one that has the time
+// for it, and never while another of the row is there.
+const visitsIn = (
+  moves: readonly Move[],
+  length: number,
+  places: readonly Point[],
+  { feet }: Spot,
+): ReadonlySet<Move> => {
+  const visits = new Set<Move>()
+  let free = 0
+  moves.forEach((move, i) => {
+    const there = move.at + legOf(places[move.from] as Point, feet)
+    const leaves = there + STAY_S
+    const lands = leaves + legOf(feet, places[move.to] as Point)
+    const next = moves.slice(i + 1).find(one => one.bird === move.bird)?.at ?? length
+    if (move.at >= free && lands < next - 1 && lands < length - 1) {
+      visits.add(move)
+      free = leaves + 9
+    }
+  })
+
+  return visits
+}
 
 type Way = readonly [time: number, x: number, y: number]
 /** What one toucan does, and goes on doing: the whole plan runs `length` seconds, round and round. */
@@ -268,10 +282,24 @@ export type Flight = {
   acts: readonly string[]
   late: number
   color: string
+  /** When it bites into the fruit of which place at the tree. */
+  meals: readonly (readonly [time: number, spot: number])[]
 }
 
-/** The plans of `count` toucans. The same numbers always give the same plans. */
-export const flights = (count: number, seed: number, isParty: boolean): readonly Flight[] => {
+const legOf = ([ax, ay]: Point, [bx, by]: Point) => 1.3 + Math.hypot(ax - bx, ay - by) / 130
+const STAY_S = 4.2
+
+/**
+ * The plans of `count` toucans. The same numbers always give the same plans.
+ * With `spots`, those of the first rows drop by at the little tree on some of
+ * their flights: each place there belongs to one row, so nobody has to wait.
+ */
+export const flights = (
+  count: number,
+  seed: number,
+  isParty: boolean,
+  spots: readonly Spot[] = [],
+): readonly Flight[] => {
   const roll = dice(seed * 31 + count)
   const all: Flight[] = []
 
@@ -282,6 +310,8 @@ export const flights = (count: number, seed: number, isParty: boolean): readonly
       return
     }
     const { moves, length } = plan(places, birds, roll, isParty ? 5 : 10)
+    const spot = isParty ? undefined : spots[group]
+    const visits = spot === undefined ? new Set<Move>() : visitsIn(moves, length, places, spot)
 
     for (let bird = 0; bird < birds; bird++) {
       const home = places[bird] as Point
@@ -289,22 +319,41 @@ export const flights = (count: number, seed: number, isParty: boolean): readonly
       const look: [number, boolean][] = [[0, home[0] > 180]]
       const air: [number, number][] = []
       const acts: string[] = []
+      const meals: [number, number][] = []
 
       for (const move of moves.filter(one => one.bird === bird)) {
         const a = places[move.from] as Point
         const b = places[move.to] as Point
         const lift = 14 + roll() * 16
-        const lands = move.at + move.lasts
-        way.push([move.at, ...a])
-        for (const s of [0.2, 0.5, 0.8]) {
-          way.push([
-            move.at + move.lasts * s,
-            a[0] + (b[0] - a[0]) * s,
-            Math.max(-40, a[1] + (b[1] - a[1]) * s - lift * 4 * s * (1 - s)),
-          ])
+        const fly = (from: Point, to: Point, at: number, lasts: number) => {
+          way.push([at, ...from])
+          for (const s of [0.2, 0.5, 0.8]) {
+            way.push([
+              at + lasts * s,
+              from[0] + (to[0] - from[0]) * s,
+              Math.max(-40, from[1] + (to[1] - from[1]) * s - lift * 4 * s * (1 - s)),
+            ])
+          }
+          way.push([at + lasts, ...to])
         }
-        way.push([lands, ...b])
-        look.push([move.at, b[0] < a[0]], [lands, b[0] > 180])
+        let lands = move.at + move.lasts
+        if (spot !== undefined && visits.has(move)) {
+          const { feet, isLeft } = spot
+          const there = move.at + legOf(a, feet)
+          const leaves = there + STAY_S
+          lands = leaves + legOf(feet, b)
+          fly(a, feet, move.at, there - move.at)
+          // It pecks: back a little, and in again.
+          for (const peck of [0.5, 1.9, 3.3]) {
+            way.push([there + peck, feet[0] + (isLeft ? 3 : -3), feet[1] - 1], [there + peck + 0.3, ...feet])
+          }
+          fly(feet, b, leaves, lands - leaves)
+          look.push([move.at, feet[0] < a[0]], [there, isLeft], [leaves, b[0] < feet[0]], [lands, b[0] > 180])
+          meals.push([there + 0.8, group])
+        } else {
+          fly(a, b, move.at, move.lasts)
+          look.push([move.at, b[0] < a[0]], [lands, b[0] > 180])
+        }
         air.push([move.at, lands])
         // What it does until this flight, from when the one before landed.
         acts.push(pick((isParty ? PARTY : ALL).filter(one => one !== acts.at(-1)), roll))
@@ -312,7 +361,7 @@ export const flights = (count: number, seed: number, isParty: boolean): readonly
       way.push([length, ...home])
       all.push({
         index: group + bird * PERCHES.length,
-        home, length, way, look, air, acts,
+        home, length, way, look, air, acts, meals,
         late: roll() * 9,
         color: pick(COLORS, roll),
       })
@@ -363,6 +412,9 @@ export const toucanAt = (
   return best?.index ?? null
 }
 
+/** The tree that is being carried away: how far it had grown, and for how many seconds now. */
+export type Carry = { percent: number; elapsed: number }
+
 export type Flock = {
   /** A place in `TOUCANS` for each, in the order they came. */
   birds: readonly number[]
@@ -371,19 +423,52 @@ export type Flock = {
   seed: number
   elapsed: number
   isParty: boolean
-  days: readonly Holiday[]
+  today: readonly Today[]
+  /** The little tree, if the five-hour limit is known: how much of that is used. */
+  tree: { percent: number; carry: Carry | null } | null
   mood: Mood
   trick: Trick | null
 }
 
+const mealsOf = (all: readonly Flight[]): readonly Meals[] => {
+  const spots = new Map<number, { length: number; at: number[] }>()
+  for (const { length, meals } of all) {
+    for (const [time, spot] of meals) {
+      const one = spots.get(spot) ?? { length, at: [] }
+      one.at.push(time)
+      spots.set(spot, one)
+    }
+  }
+
+  return [...spots].map(([spot, { length, at }]) => ({ spot, length, at: at.sort((a, b) => a - b) }))
+}
+
 /** The flock, its keyframes, and the drawings it points at. */
-export const flock = (look: Flock): { css: string; body: string; defs: string } => {
-  const { birds, firstNew, seed, isParty, days, mood, trick } = look
-  const all = flights(birds.length, seed, isParty)
+export const flock = (
+  look: Flock,
+  things: readonly string[] = [],
+): { css: string; body: string; defs: string; tree: string } => {
+  const { birds, firstNew, seed, elapsed, isParty, today, mood, trick } = look
+  const days = isParty ? [] : today.map(({ id }) => id)
+  const all = flights(birds.length, seed, isParty, look.tree === null ? [] : spotsAt(look.tree.percent))
+  const carry = look.tree?.carry ?? null
+  const began = carry === null ? 0 : Math.max(0, elapsed - carry.elapsed)
   const gear = new Set<string>()
   const patterns = new Set<string>()
   let css = ''
   let body = ''
+
+  // While the tree is carried off its toucans are drawn at that, not at what they were doing.
+  const helping = (flight: Flight, index: number): string => {
+    const { leaves, returns, way, look: turns } = tripOf(index, birds.length, carry?.percent ?? 0, seconds => whereIs(flight, began + seconds))
+    css +=
+      frames(`c${index}`, CARRY_S, [[0, put([way[0]?.[1] ?? 0, way[0]?.[2] ?? 0])], ...way.map(([time, x, y]): Stop => [time, put([x, y])]), [CARRY_S, put([way.at(-1)?.[1] ?? 0, way.at(-1)?.[2] ?? 0])]]) +
+      frames(`t${index}`, CARRY_S, turns.map(([time, isLeft]) => [time, face(isLeft)])) +
+      frames(`o${index}`, CARRY_S, [[0, 'opacity:1'], [leaves, 'opacity:0'], [returns, 'opacity:1'], [CARRY_S, 'opacity:1']]) +
+      frames(`u${index}`, CARRY_S, [[0, 'opacity:0'], [leaves, 'opacity:1'], [returns, 'opacity:0'], [CARRY_S, 'opacity:0']])
+
+    return `<g class="gone1" style="animation-name:u${index}"><g class="trip" style="animation-name:c${index}"><g class="turns" style="animation-name:t${index}">${use('F', ' x="-20" y="-32"')}</g></g></g>`
+  }
 
   for (const flight of all) {
     const { index, home, length, acts, air } = flight
@@ -440,8 +525,13 @@ export const flock = (look: Flock): { css: string; body: string; defs: string } 
     body +=
       index >= firstNew
         ? `<g style="${vars}"><g class="late" ${delay}>${life}</g><g class="early" ${delay}><g class="in${isEast ? ' east' : ''}" ${delay}><g style="${put(home)}"><g style="${face(isEast)}">${use('F', ' x="-20" y="-32"')}</g></g></g></g></g>`
-        : `<g style="${vars}">${life}</g>`
+        : `<g style="${vars}">${carry === null ? life : `<g class="gone0" style="animation-name:o${index}">${life}</g>${helping(flight, index)}`}</g>`
   }
 
-  return { css, body, defs: defsFor([...gear], [...patterns]) }
+  const grown =
+    look.tree === null
+      ? { css: '', body: '' }
+      : tree(look.tree.percent, mealsOf(all), things, carry?.percent ?? null, birds.length)
+
+  return { css: css + grown.css, body, defs: defsFor([...gear], [...patterns]), tree: grown.body }
 }

@@ -1,19 +1,22 @@
 import * as art from './art'
-import { festive, groundFor } from './festive'
+import { festive, groundFor, hangings } from './festive'
 import { FLOCK_CSS, defsFor, flock } from './flock'
 import type { Flock } from './flock'
 import { FRAME, TOP } from './frame'
 import type { Today } from './holiday'
 import { letters } from './sign'
 import { TOUCANS } from './species'
+import { fruitInks } from './tree'
 import {
   PARTY_SKY_CSS,
   SKY_CSS,
   byDay,
+  dayCss,
   fireflies,
   groundCss,
   land,
   partySky,
+  partyTreeCss,
   sky,
   startAt,
   sunset,
@@ -173,7 +176,7 @@ export const backdrop = ({ count, seconds, today, isLastCall }: Backdrop): strin
   if (isLastCall) {
     out += sunset()
   }
-  out += land(flowers) + day.behind + day.front
+  out += land(flowers) + day.behind
 
   if (count >= 16) {
     ;([[116, 168], [230, 164], [126, -8]] as const).forEach(([x, y], i) => {
@@ -225,14 +228,18 @@ const TOW_CSS = `
 @keyframes wave{from{transform:translateY(-2px)}to{transform:translateY(3px)}}`
 
 /**
- * The toucans, with nothing behind them. The same numbers always give the same
+ * The toucans and the little tree, with nothing behind them, at `seconds` after midnight. The same numbers always give the same
  * text, so a redraw for another reason does not restart them.
  */
-export const toucans = (look: Flock, words: string | null = null): string => {
-  const { css, body, defs } = flock(look)
-  let out = body
-  if (look.isParty) {
+export const toucans = (look: Flock, seconds: number, words: string | null = null): string => {
+  const { isParty, today } = look
+  const { css, body, defs, tree } = flock(look, isParty ? [] : hangings(today))
+  // What stands in front of the log also stands in front of the tree behind it.
+  const front = isParty ? '' : festive(today).front
+  let out = tree + front + body
+  if (isParty) {
     out =
+      tree +
       `<g class="beat">${body}</g>` +
       at(162, 207, art.CAKE, ' class="thump"') +
       notes([[34, 172], [322, 172], [140, 180], [216, 176]], 1.2, ';animation-duration:2.5s')
@@ -241,10 +248,12 @@ export const toucans = (look: Flock, words: string | null = null): string => {
   }
 
   return svg(
-    FLOCK_CSS + art.BIRD_CSS + (look.isParty ? CSS : words === null ? '' : TOW_CSS) + css,
+    FLOCK_CSS + art.BIRD_CSS + (isParty || front !== '' ? CSS : '') + (words === null || isParty ? '' : TOW_CSS) +
+      (look.tree === null ? '' : isParty ? partyTreeCss(fruitInks([])) : dayCss(groundFor(today), fruitInks(today))) +
+      css,
     defs,
     out,
-    `--e:-${look.elapsed.toFixed(1)}s`,
+    `--e:-${look.elapsed.toFixed(1)}s;--c:-${(look.tree?.carry?.elapsed ?? 0).toFixed(1)}s;${startAt(seconds)}`,
   )
 }
 

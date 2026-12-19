@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionRateLimit } from 'claude-code'
 
-import type { Debug, Feeling, Flocks, Reading, View, Week } from '../types'
+import type { Debug, Feeling, Flocks, Reading, Tree, View, Week } from '../types'
 import { NO_FLOCKS, comes, grow, isFlocks, tally } from './album'
 import { ALBUM_BUTTON, isOnAlbum } from './button'
 import { flights, toucanAt } from './flock'
@@ -23,6 +23,7 @@ import {
 import { countdown, sign } from './sign'
 import { localSeconds } from './sky'
 import { RARITIES, TOUCANS } from './species'
+import { CARRY_S, growthAt, noteAt, spotsAt } from './tree'
 
 // Nothing here may ever use up any of the weekly limit: no call to a model or
 // an agent, and no word added to what Claude reads. A test holds it to that.
@@ -30,6 +31,7 @@ import { RARITIES, TOUCANS } from './species'
 const PANE = 'toucan-sky'
 const TITLE = 'Toucan sky'
 const SHARED = 'week-1'
+const SHARED_FIVE = 'five-1'
 const KEPT = 'flocks-1'
 const QUIET = 'quiet-1'
 const CALLED = 'last-call-1'
@@ -49,6 +51,10 @@ const EMPTY: Week = {
 const week = atom({ plugin: 'toucan-sky', key: 'week' } as const, EMPTY, {
   shape: 'week-5',
 })
+const NO_TREE: Tree = { reading: null, percent: 0, minutesLeft: null, carry: null }
+const tree = atom({ plugin: 'toucan-sky', key: 'tree' } as const, NO_TREE, {
+  shape: 'tree-1',
+})
 const LIVE: Debug = {
   isOpen: false,
   minute: null,
@@ -56,9 +62,11 @@ const LIVE: Debug = {
   from: 0,
   holiday: null,
   isLastCall: false,
+  tree: null,
+  carry: null,
 }
 const debug = atom({ plugin: 'toucan-sky', key: 'debug' } as const, LIVE, {
-  shape: 'debug-2',
+  shape: 'debug-3',
 })
 const flocks = atom({ plugin: 'toucan-sky', key: 'flocks' } as const, NO_FLOCKS, {
   shape: 'flocks-1',
@@ -102,11 +110,12 @@ const isReading = (value: unknown): value is Reading => {
   )
 }
 
-const weeklyOf = (
+const readingOf = (
   limits: readonly SessionRateLimit[],
+  kind: 'seven_day' | 'five_hour',
   at: number,
 ): Reading | null => {
-  const limit = limits.find(one => one.kind === 'seven_day')
+  const limit = limits.find(one => one.kind === kind)
 
   if (limit === undefined) {
     return null
@@ -216,6 +225,66 @@ const show = async ($: EngineInterface, reading: Reading | null) => {
   }
 }
 
+// An hour or so later than before is the same five hours, told a little differently.
+const SAME_MS = 3_600_000
+
+// The little tree. It grows with the five-hour limit; when that starts over,
+// the tree that had grown is carried away.
+const showTree = async ($: EngineInterface, reading: Reading | null) => {
+  const now = await $.clock.now()
+  const held = await read($, tree)
+  const latest =
+    reading !== null && reading.at >= (held.reading?.at ?? 0) ? reading : held.reading
+  if (latest === null) {
+    return
+  }
+  const percent = percentAt(latest, now)
+  const resetsAt = latest.resetsAt ?? 0
+  const minutesLeft = resetsAt > now ? Math.ceil((resetsAt - now) / 60_000) : null
+  const was = held.reading?.resetsAt ?? null
+  const isOver =
+    was === null || latest.resetsAt === null
+      ? percent < held.percent - 5
+      : was <= now || latest.resetsAt - was > SAME_MS
+  const isReset =
+    held.reading !== null && isOver && percent < held.percent && growthAt(held.percent).stage > 0
+
+  if (latest === held.reading && percent === held.percent && minutesLeft === held.minutesLeft) {
+    return
+  }
+  await update($, tree, one => ({
+    reading: latest,
+    percent,
+    minutesLeft,
+    carry: isReset ? { percent: held.percent, at: now } : one.carry,
+  }))
+  if (isReset) {
+    $.clock.after(CARRY_S * 1000, () =>
+      update($, tree, one => (one.carry?.at === now ? { ...one, carry: null } : one)),
+    )
+  }
+}
+
+type Shown = Pick<Tree, 'percent' | 'minutesLeft' | 'carry'>
+
+/** The tree to draw, as the debug slider has it; null when the limit is not known. */
+const treeOf = (real: Tree, tuned: Debug): Shown | null =>
+  tuned.tree !== null
+    ? { percent: tuned.tree, minutesLeft: real.minutesLeft, carry: tuned.carry }
+    : real.reading === null
+      ? null
+      : real
+
+const treeWords = ({ percent, minutesLeft }: Shown) =>
+  `${Math.round(percent)}%${minutesLeft === null ? '' : ` ${countdown(minutesLeft)}`}`
+
+const treeLine = (shown: Shown | null) =>
+  shown === null
+    ? null
+    : `Little tree: ${Math.round(shown.percent)}% of the 5-hour limit used${
+        shown.minutesLeft === null ? '' : `, resets in ${countdown(shown.minutesLeft).toLowerCase()}`
+      }`
+
 const isAn = (word = '') => `${/^[aeiou]/.test(word) ? 'An' : 'A'} ${word}`
 const leftOf = (percent: number) => 100 - Math.round(percent)
 
@@ -236,6 +305,8 @@ const birdsFor = (
 const catchUp = async ($: EngineInterface) => {
   const shared = await $.store.get(SHARED)
   await show($, isReading(shared) ? shared : null)
+  const five = await $.store.get(SHARED_FIVE)
+  await showTree($, isReading(five) ? five : null)
 }
 
 // The week as the usage slider has it. Nothing of it is stored or shared.
@@ -315,18 +386,21 @@ const elapsedOf = ({ drawnAt }: Week, now: number) =>
 const flockOf = (
   week: Week,
   now: number,
+  minute: number | null,
   today: readonly Today[],
   mood: Feeling['mood'],
   trick: View['trick'],
   words: string | null,
+  shown: Shown | null,
 ): Picture => {
   const { isParty, drawnAt, from, count } = week
   const isOn =
     trick !== null && trick.bird < count && now - trick.at < TRICK_MS
-  const days = today.map(one => one.id)
   const name = JSON.stringify([
-    isParty, week.birds, from, drawnAt, days, isParty ? '' : mood,
+    isParty, minute, week.birds, from, drawnAt, today, isParty ? '' : mood,
     isOn ? trick.number : null, words,
+    // It is drawn again as it grows, not for each percent.
+    shown === null ? null : [growthAt(shown.percent), shown.carry],
   ])
 
   if (birds?.name !== name) {
@@ -341,10 +415,25 @@ const flockOf = (
           seed: localSeconds(drawnAt),
           elapsed,
           isParty,
-          days: isParty ? [] : days,
+          today,
+          tree:
+            shown === null
+              ? null
+              : {
+                  percent: shown.percent,
+                  carry:
+                    shown.carry === null
+                      ? null
+                      : {
+                          percent: shown.carry.percent,
+                          elapsed: Math.max(0, (now - shown.carry.at) / 1000),
+                        },
+                },
           mood,
           trick: isOn ? trick : null,
         },
+        // The colors of the hour, as the backdrop has them.
+        (minute === null ? localSeconds(drawnAt) : minute * 60) + (minute === null ? elapsed : 0),
         words,
       ),
     }
@@ -396,7 +485,8 @@ const times = (n: number) =>
 
 // A toucan picked in the album: it is shown large, and squawks if it ever came.
 const choose = async ($: EngineInterface, species: number) => {
-  await update($, view, was => ({ ...was, species }))
+  // Counted, so that the row that was clicked is drawn anew: see `fresh`.
+  await update($, view, was => ({ ...was, species, clicks: was.clicks + 1 }))
   if ((tally(await read($, flocks))[species] ?? 0) > 0) {
     squawk($, await read($, view), species)
   }
@@ -457,6 +547,7 @@ export const register: Register = on => {
       text: [
         glanceOf(now) + captionOf(now, isLastCall(now.reading, at)),
         forecast(now.reading, at),
+        treeLine(treeOf(await read($, tree), LIVE)),
       ]
         .filter(one => one !== null)
         .join('. '),
@@ -467,11 +558,17 @@ export const register: Register = on => {
   // Claude reports the weekly limit for the whole account, so nothing is
   // counted here: every session's use is in the figure already.
   on('session.measure', async ($, e, next) => {
-    const reading = weeklyOf(e.rateLimits, await $.clock.now())
+    const now = await $.clock.now()
+    const reading = readingOf(e.rateLimits, 'seven_day', now)
+    const five = readingOf(e.rateLimits, 'five_hour', now)
 
     if (reading !== null) {
       await $.store.set(SHARED, reading)
       await show($, reading)
+    }
+    if (five !== null) {
+      await $.store.set(SHARED_FIVE, five)
+      await showTree($, five)
     }
 
     return next(e)
@@ -521,7 +618,7 @@ export const register: Register = on => {
     if (typeof spot?.x !== 'number' || typeof spot.y !== 'number') {
       return {}
     }
-    const cards = /^cards-(\d+)$/.exec(e.element)
+    const cards = /^cards-(\d+)(?:-\d+)?$/.exec(e.element)
     if (cards !== null) {
       const along = Math.min(ACROSS - 1, Math.max(0, Math.floor(spot.x * ACROSS)))
       await choose($, Number(cards[1]) + along)
@@ -541,8 +638,13 @@ export const register: Register = on => {
 
       return {}
     }
+    const shown = treeOf(await read($, tree), await read($, debug))
+    // They have their wings full while they carry the tree.
+    if (shown !== null && shown.carry !== null) {
+      return {}
+    }
     const bird = toucanAt(
-      flights(now.birds.length, localSeconds(now.drawnAt), now.isParty),
+      flights(now.birds.length, localSeconds(now.drawnAt), now.isParty, shown === null ? [] : spotsAt(shown.percent)),
       elapsedOf(now, at),
       x,
       y,
@@ -601,6 +703,10 @@ export const register: Register = on => {
         }
       })
     }
+    if (e.element === 'tree') {
+      const percent = Math.min(100, Math.max(0, Math.round(value)))
+      await update($, debug, was => ({ ...was, tree: percent, carry: null }))
+    }
     // The slider sends its next value once this is done, and then the latest
     // one. The wait gives each picture the time to load while it is dragged.
     await $.clock.sleep(STEP_MS)
@@ -616,6 +722,7 @@ export const register: Register = on => {
     const isLast = !now.isParty && (tuned.isLastCall || (tuned.percent === null && isLastCall(now.reading, at)))
     const caption = captionOf(now, isLast)
     const outlook = forecast(now.reading, at)
+    const shown = treeOf(await read($, tree), tuned)
 
     if (e.surface === 'terminal') {
       const { Box, Text } = $.ui.resolve(e)
@@ -624,6 +731,7 @@ export const register: Register = on => {
         <Box flexDirection="column">
           <Text>{glanceOf(now) + caption}</Text>
           {outlook !== null && <Text dimColor>{outlook}</Text>}
+          {shown !== null && <Text dimColor>{treeLine(shown)}</Text>}
         </Box>
       )
     }
@@ -672,6 +780,12 @@ export const register: Register = on => {
             </Box>
           )}
           {Array.from({ length: PAGE / ACROSS }, (_, row) => {
+            // What was clicked keeps the focus, and the app scrolls back to what
+            // has it. Under a new name it is a new element, which has none.
+            const fresh = (from: number, many: number) =>
+              seen.species !== null && seen.species >= from && seen.species < from + many
+                ? `-${seen.clicks}`
+                : ''
             const four = Array.from({ length: ACROSS }, (_, i) => first + row * ACROSS + i)
 
             return (
@@ -686,7 +800,7 @@ export const register: Register = on => {
                     </Box>
                   ))}
                   <Box position="absolute" top={0} bottom={0} left={0} right={0}>
-                    <Client key={`cards-${first + row * ACROSS}`} module="./touch.tsx" width="100%" height="100%" />
+                    <Client key={`cards-${first + row * ACROSS}${fresh(first + row * ACROSS, ACROSS)}`} module="./touch.tsx" width="100%" height="100%" />
                   </Box>
                 </Box>
                 <Box flexDirection="row" justifyContent="space-between">
@@ -697,7 +811,7 @@ export const register: Register = on => {
                     return (
                       <Box key={`name-${species}`} width="24%" flexDirection="column">
                         <Button
-                          key={`card-${species}`}
+                          key={`card-${species}${fresh(species, 1)}`}
                           label={n > 0 ? kind.name.replace(/ Toucan$/, '') : '???'}
                           plain
                           onPress={() => choose($, species)}
@@ -726,7 +840,7 @@ export const register: Register = on => {
     const { mood } = await read($, feeling)
     const back = backdropOf(now, tuned.minute, today, isLast)
     const words = isLast ? `LAST CALL! ${leftOf(usedOf(now) ?? 0)}% LEFT` : null
-    const flock = flockOf(now, at, today, mood, seen.trick, words)
+    const flock = flockOf(now, at, tuned.minute, today, mood, seen.trick, words, shown)
     const isLive = tuned.minute === null && tuned.percent === null
     const under = isLive ? null : before
     const over = { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 } as const
@@ -754,14 +868,23 @@ export const register: Register = on => {
           </Box>
         )}
         <Box {...over}>
-          <Svg source={flock.source} alt={flockSize(now.count)} />
+          <Svg
+            source={flock.source}
+            alt={[flockSize(now.count), treeLine(shown)].filter(one => one !== null).join('. ')}
+          />
         </Box>
         <Box {...over}>
           <Svg
             source={
               now.isParty
                 ? partySign(usedOf(now) ?? 100, secondsLeftOf(now))
-                : sign(usedOf(now), secondsLeftOf(now))
+                : sign(
+                    usedOf(now),
+                    secondsLeftOf(now),
+                    shown === null || shown.carry !== null
+                      ? null
+                      : { words: treeWords(shown), ...noteAt(shown.percent) },
+                  )
             }
             alt={glanceOf(now) || 'Waiting for your weekly usage'}
           />
@@ -838,8 +961,10 @@ export const register: Register = on => {
     const isLive =
       tuned.minute === null &&
       tuned.percent === null &&
+      tuned.tree === null &&
       tuned.holiday === null &&
       !tuned.isLastCall
+    const five = treeOf(await read($, tree), tuned)?.percent ?? 0
     const clock = Math.floor(localSeconds(await $.clock.now()) / 60)
 
     return (
@@ -872,6 +997,20 @@ export const register: Register = on => {
             isLive: tuned.percent === null,
           }}
         />
+        <Client
+          key="tree"
+          module="./slider.tsx"
+          width="100%"
+          height={2}
+          props={{
+            label: 'Tree',
+            unit: 'percent',
+            value: Math.round(five),
+            max: 100,
+            step: 1,
+            isLive: tuned.tree === null,
+          }}
+        />
         <Box flexDirection="row" flexWrap="wrap" gap={1}>
           {HOLIDAYS.map(id => (
             <Button
@@ -893,6 +1032,20 @@ export const register: Register = on => {
             onPress={() =>
               update($, debug, was => ({ ...was, isLastCall: !was.isLastCall }))
             }
+          />
+          <Button
+            key="tree-reset"
+            label="Reset the tree"
+            dimColor
+            onPress={async () => {
+              const at = await $.clock.now()
+              // A sprout is not worth the trip: then they take a full one.
+              const percent = five < 27 ? 100 : five
+              await update($, debug, was => ({ ...was, tree: 0, carry: { percent, at } }))
+              $.clock.after(CARRY_S * 1000, () =>
+                update($, debug, was => (was.carry?.at === at ? { ...was, carry: null } : was)),
+              )
+            }}
           />
         </Box>
         <Box flexDirection="row" justifyContent="flex-end" gap={1}>
