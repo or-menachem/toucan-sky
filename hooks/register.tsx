@@ -3,6 +3,7 @@ import type { EngineInterface, Register, SessionRateLimit } from 'claude-code'
 
 import type { Debug, Feeling, Flocks, Reading, View, Week } from '../types'
 import { NO_FLOCKS, comes, grow, isFlocks, tally } from './album'
+import { ALBUM_BUTTON, isOnAlbum } from './button'
 import { flights, toucanAt } from './flock'
 import { FRAME, TOP } from './frame'
 import { HOLIDAYS, HOLIDAY_NAMES, holidaysAt } from './holiday'
@@ -533,11 +534,18 @@ export const register: Register = on => {
     const at = await $.clock.now()
     const now = pretend(await read($, week), await read($, debug))
     const [, left, , wide, high] = VIEW_BOX
+    const x = left + spot.x * wide
+    const y = TOP + spot.y * high
+    if (isOnAlbum(x, y)) {
+      await update($, view, was => ({ ...was, isAlbum: true, species: null, trick: null }))
+
+      return {}
+    }
     const bird = toucanAt(
       flights(now.birds.length, localSeconds(now.drawnAt), now.isParty),
       elapsedOf(now, at),
-      left + spot.x * wide,
-      TOP + spot.y * high,
+      x,
+      y,
     )
     if (bird === null) {
       return {}
@@ -727,7 +735,8 @@ export const register: Register = on => {
       ? 'TOUCAN PARTY! The whole flock dances in hats under a disco ball, with fireworks, lasers and one giant toucan'
       : `A pixel-art sky between two trees with ${flockSize(now.count)}${day.length > 0 ? `, dressed up for ${day.join(' and ')}` : ''}`
     const Client = e.surface === 'desktop' ? $.ui.resolve(e).Client : null
-    const touch = Client !== null && now.count > 0 && (
+    const found = tally(await read($, flocks)).filter(n => n > 0).length
+    const touch = Client !== null && !isWidget && (
       <Box {...over}>
         <Client key="touch" module="./touch.tsx" width="100%" height="100%" />
       </Box>
@@ -757,6 +766,11 @@ export const register: Register = on => {
             alt={glanceOf(now) || 'Waiting for your weekly usage'}
           />
         </Box>
+        {touch !== false && (
+          <Box {...over}>
+            <Svg source={ALBUM_BUTTON} alt={`Album: ${found} of ${TOUCANS.length} toucans`} />
+          </Box>
+        )}
         {touch}
       </Box>
     )
@@ -781,18 +795,12 @@ export const register: Register = on => {
     }
 
     const { Button } = $.ui.resolve(e)
-    const found = tally(await read($, flocks)).filter(n => n > 0).length
 
     return (
       <Box flexDirection="column" gap={1}>
         {sky}
         {lines}
         <Box flexDirection="row" gap={1} flexWrap="wrap">
-          <Button
-            key="album"
-            label={`Album ${found}/${TOUCANS.length}`}
-            onPress={() => update($, view, was => ({ ...was, isAlbum: true, species: null, trick: null }))}
-          />
           <Button
             key="sound"
             label={seen.isQuiet ? 'Sound off' : 'Sound on'}

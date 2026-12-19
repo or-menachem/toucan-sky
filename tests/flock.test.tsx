@@ -378,9 +378,9 @@ test('the picture follows a slider while it is still held, and closing undoes it
   await measure($, 13.5)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  // The sign is over the flock, and the flock over the sky.
-  const source = async () => String((await ui.findAll({ type: 'Svg' })).at(-3)?.props.source)
-  const birds = async () => String((await ui.findAll({ type: 'Svg' })).at(-2)?.props.source)
+  // From the top: the album's button, the sign, the flock, the sky.
+  const source = async () => String((await ui.findAll({ type: 'Svg' })).at(-4)?.props.source)
+  const birds = async () => String((await ui.findAll({ type: 'Svg' })).at(-3)?.props.source)
   const caption = async () => (await ui.findAll({ type: 'Text' })).map(one => one.text).join('|')
   const live = await source()
   expect(await band.find({ type: 'Client' })).toBeUndefined()
@@ -411,7 +411,7 @@ test('the picture follows a slider while it is still held, and closing undoes it
   expect(seen.size).toBe(4)
   // The one before stays behind the new one, so nothing blinks.
   const pictures = await ui.findAll({ type: 'Svg' })
-  expect(pictures.length).toBe(4)
+  expect(pictures.length).toBe(5)
   expect(seen.has(String(pictures[0]?.props.source))).toBe(true)
 
   await slide({ in: 'usage', type: 'move', button: 'left', x: 140, y: 5 })
@@ -440,7 +440,7 @@ test('the picture follows a slider while it is still held, and closing undoes it
   await ui.press({ key: 'debug' })
   expect(await band.find({ type: 'Client' })).toBeUndefined()
   expect(await caption()).toMatch(/4 toucans this week/)
-  expect((await ui.findAll({ type: 'Svg' })).length).toBe(3)
+  expect((await ui.findAll({ type: 'Svg' })).length).toBe(4)
   await band.unmount()
   await ui.unmount()
 })
@@ -639,8 +639,12 @@ test('the album holds who came, page by page, and the rest as shadows', async ($
   await start($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const found = new Set(grow(NO_FLOCKS, NOW + 2 * DAY, 10, holidaysAt(NOW)).birds)
-  expect((await ui.find({ key: 'album' }))?.text).toMatch(new RegExp(`Album ${found.size}/100`))
-  await ui.press({ key: 'album' })
+  expect((await ui.findAll({ type: 'Svg' })).at(-1)?.props.alt).toBe(`Album: ${found.size} of 100 toucans`)
+  await ui.resize({ in: 'touch', columns: 110, rows: 50 })
+  // Beside the button nothing opens; on it the album does.
+  await ui.pointer({ in: 'touch', type: 'down', button: 'left', x: 90, y: 3 })
+  expect((await ui.findAll({ type: 'Svg' })).length).toBe(4)
+  await ui.pointer({ in: 'touch', type: 'down', button: 'left', x: 104, y: 2 })
   let shown = 0
   for (let page = 0; page < 5; page++) {
     expect((await ui.findAll({ type: 'Svg' })).length).toBe(20)
@@ -732,7 +736,7 @@ test('each holiday and last call can be looked at on any day', async ($, on) => 
   const seen = new Set<string>()
   for (const id of HOLIDAYS) {
     await band.press({ key: id })
-    seen.add(String((await ui.findAll({ type: 'Svg' })).at(-3)?.props.source))
+    seen.add(String((await ui.findAll({ type: 'Svg' })).at(-4)?.props.source))
   }
   expect(seen.size).toBe(HOLIDAYS.length)
   await band.press({ key: 'last-call' })

@@ -5,7 +5,7 @@ A pixel-art panel for Claude Code that fills with toucans as you use your weekly
 ![Fourteen toucans busy in two trees under a rainbow](assets/day.png)
 
 - **One toucan for every 4%** of your weekly limit, up to 24. All your sessions on a computer show the same flock.
-- **100 different toucans to collect**, from common to legendary. The album under the picture keeps everyone who ever came, and the same one can come again.
+- **100 different toucans to collect**, from common to legendary. The book in the corner of the picture is the album: it keeps everyone who ever came, and the same one can come again.
 - **Click a toucan** and it squawks and does a trick. **Sound on** under the picture turns the squawks off.
 - **They keep busy.** They juggle, read, nap, play the ukulele, do backflips, and every so often fly off to another spot. They type along while Claude works, cheer when it is done, and take fright when something fails.
 - **The sky follows your clock**, with the sun by day and the moon by night.
