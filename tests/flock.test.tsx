@@ -56,11 +56,13 @@ const world = (
   hasStore = true,
   onToast: () => void = () => {},
   onSound: (clip: string) => void = () => {},
+  hasDebug = true,
 ) => {
   const clock = mock.clock(on, { now: NOW })
   if (hasStore) {
     mock.store(on, shared === undefined ? {} : { 'week-1': shared })
   }
+  on('fs.exists', (_, e) => ({ value: hasDebug && /[\\/]\.debug$/.test(e.path) }))
   on('command.register', () => ({ value: { command: 'toucans' } }))
   on('ui.toast', () => {
     onToast()
@@ -880,6 +882,18 @@ test('a session that opens after the reset finds a sprout, with nothing to carry
   const flockNow = (await ui.findAll({ type: 'Svg' })).at(-3)?.props
   expect(String(flockNow?.alt)).toMatch(/Little tree: 0%/)
   expect(String(flockNow?.source).includes('class="pull"')).toBe(false)
+  await ui.unmount()
+})
+
+test('a copy without the private file has no debug menu', async ($, on) => {
+  world(on, reading(40), true, undefined, undefined, false)
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ key: 'sound' })).toBeDefined()
+  expect(await ui.find({ key: 'debug' })).toBeUndefined()
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await band.findAll({ type: 'Client' })).length).toBe(0)
+  await band.unmount()
   await ui.unmount()
 })
 

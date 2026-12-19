@@ -55,8 +55,6 @@ The panel opens with each session. `/toucans` opens it again if you closed it.
 
 The picture needs the Claude desktop app's Code tab, and so do the album and the clicks. In a terminal the panel shows the same figures as text. Claude reports the weekly limit with a reply, so the sky may be empty until the first one, and it stays empty on an account with no weekly limit. The little tree needs a 5-hour limit in the same way.
 
-**Debug** under the picture opens three sliders above the prompt, for the time of day, the usage and the little tree, and a button for each holiday, for last call and for the reset of the tree, to see any sky you like. They change nothing but what you see, and add nothing to the album.
-
 ## Good to know
 
 - It sends nothing anywhere. In Claude Code's own plugin storage on your computer it keeps your last weekly and 5-hour percentages, their reset times and when they were read, which toucans came in which week, whether the sound is off, and the last week it called last call.

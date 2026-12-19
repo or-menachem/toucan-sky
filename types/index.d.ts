@@ -92,6 +92,8 @@ declare module 'claude-code' {
       week: Shaped<Week>
       tree: Shaped<Tree>
       debug: Shaped<Debug>
+      /** Whether this copy has the debug menu at all. */
+      workshop: Shaped<boolean>
       flocks: Shaped<Flocks>
       view: Shaped<View>
       feeling: Shaped<Feeling>

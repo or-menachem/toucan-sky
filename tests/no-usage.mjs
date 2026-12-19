@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 const CALLS = [
   'audio.play', 'clock.after', 'clock.every', 'clock.now', 'clock.sleep',
-  'command.register', 'state.get', 'state.set', 'store.get', 'store.set',
+  'command.register', 'fs.exists', 'state.get', 'state.set', 'store.get', 'store.set',
   'ui.open', 'ui.resolve', 'ui.toast',
 ]
 const HEARS = [

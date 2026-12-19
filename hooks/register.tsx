@@ -68,6 +68,12 @@ const LIVE: Debug = {
 const debug = atom({ plugin: 'toucan-sky', key: 'debug' } as const, LIVE, {
   shape: 'debug-3',
 })
+// The debug menu is for whoever works on the mod: it is only there if this file
+// is in the mod's folder. Git leaves the file out, so nobody gets it with a copy.
+const DEBUG_FILE = '.debug'
+const workshop = atom({ plugin: 'toucan-sky', key: 'workshop' } as const, false, {
+  shape: 'workshop-1',
+})
 const flocks = atom({ plugin: 'toucan-sky', key: 'flocks' } as const, NO_FLOCKS, {
   shape: 'flocks-1',
 })
@@ -528,6 +534,12 @@ export const register: Register = on => {
     const isQuiet = (await $.store.get(QUIET)) === true
     await update($, view, was => ({ ...was, isQuiet }))
     await update($, feeling, () => CALM)
+    const hasDebug = await $.fs.exists(`${$.plugin.root}/${DEBUG_FILE}`).catch(() => false)
+    await update($, workshop, () => hasDebug)
+    if (!hasDebug) {
+      // It may have been open in a version that had it for everyone.
+      await update($, debug, () => LIVE)
+    }
     await catchUp($)
     $.clock.every(CHECK_MS, () => catchUp($))
     void $.ui.open({ id: PANE, title: TITLE })
@@ -918,6 +930,7 @@ export const register: Register = on => {
     }
 
     const { Button } = $.ui.resolve(e)
+    const hasDebug = await read($, workshop)
 
     return (
       <Box flexDirection="column" gap={1}>
@@ -933,14 +946,16 @@ export const register: Register = on => {
               await $.store.set(QUIET, isQuiet)
             }}
           />
-          <Button
-            key="debug"
-            label={tuned.isOpen ? 'Close debug' : 'Debug'}
-            dimColor
-            onPress={() =>
-              update($, debug, was => ({ ...LIVE, isOpen: !was.isOpen }))
-            }
-          />
+          {hasDebug && (
+            <Button
+              key="debug"
+              label={tuned.isOpen ? 'Close debug' : 'Debug'}
+              dimColor
+              onPress={() =>
+                update($, debug, was => ({ ...LIVE, isOpen: !was.isOpen }))
+              }
+            />
+          )}
         </Box>
       </Box>
     )
@@ -952,7 +967,7 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const tuned = await read($, debug)
 
-    if (!tuned.isOpen || e.surface !== 'desktop' || e.props.hasSurvey) {
+    if (!tuned.isOpen || !(await read($, workshop)) || e.surface !== 'desktop' || e.props.hasSurvey) {
       return next(e)
     }
 
