@@ -1,7 +1,7 @@
 {
   "name": "toucan-sky",
-  "version": "0.2.0",
-  "description": "A pixel-art sky that fills with toucans as you use your weekly limit, shared by all sessions",
+  "version": "0.3.0",
+  "description": "A pixel-art sky that fills with toucans as you use your weekly limit: 100 to collect, holidays, and a party at 100%. Uses none of it itself",
   "types": "./types/index.d.ts",
   "author": {
     "name": "or-menachem"

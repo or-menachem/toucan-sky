@@ -138,6 +138,26 @@ export const SKY_CSS = [
   ),
 ].join('\n')
 
+/** The land in other colors, by their place in `art.GROUND`. */
+export const groundCss = (colors: Readonly<Record<number, string>>): string =>
+  Object.entries(colors)
+    .map(([i, color]) =>
+      frames(`g${String.fromCharCode(97 + Number(i))}`, DARK, value => `stroke:${mix(color, '#17205e', value * 0.46)}`),
+    )
+    .join('')
+
+/** The last evening of the week: a sunset over whatever sky there is. */
+export const sunset = (): string => {
+  let out = ''
+  for (let i = 0; i < BANDS; i++) {
+    const color = mix('#8a3a9a', '#ff7a2e', i / (BANDS - 1))
+    const y = TOP + i * 28
+    out += `<g opacity="${(0.34 + i * 0.045).toFixed(2)}"><path fill="${color}" stroke="none" d="M0 ${y}h360v28h-360z"/></g>`
+  }
+
+  return out
+}
+
 /** Where in the day everything in `.t` starts; set on the whole picture. */
 export const startAt = (seconds: number): string =>
   `--now:-${Math.round((seconds + DAY) % DAY)}s`

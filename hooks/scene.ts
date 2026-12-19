@@ -1,15 +1,22 @@
 import * as art from './art'
-import { FLOCK_CSS, FLOCK_DEFS, flock } from './flock'
+import { festive, groundFor } from './festive'
+import { FLOCK_CSS, defsFor, flock } from './flock'
+import type { Flock } from './flock'
 import { FRAME, TOP } from './frame'
+import type { Today } from './holiday'
+import { letters } from './sign'
+import { TOUCANS } from './species'
 import {
   PARTY_SKY_CSS,
   SKY_CSS,
   byDay,
   fireflies,
+  groundCss,
   land,
   partySky,
   sky,
   startAt,
+  sunset,
 } from './sky'
 
 export const MAX_TOUCANS = 24
@@ -82,7 +89,13 @@ const partyLights = (): string => {
   return out + at(162, TOP, art.DISCO)
 }
 
-const CSS = `${FLOCK_CSS}
+const CSS = `
+.a,.b{animation:flap .28s step-end infinite}.b{animation-delay:-.14s;opacity:0}
+@keyframes flap{0%{opacity:1}50%{opacity:0}}
+.buzz{animation:buzz 5s ease-in-out infinite}
+@keyframes buzz{0%,to{transform:none}20%{transform:translate(34px,-16px)}45%{transform:translate(62px,8px)}70%{transform:translate(18px,20px)}85%{transform:translate(-14px,6px)}}
+.leap{animation:leap 2.4s ease-in-out infinite}
+@keyframes leap{0%,40%,90%,to{transform:none}55%{transform:translate(10px,-18px)}70%{transform:translate(20px,0)}80%{transform:translate(10px,-7px)}}
 @keyframes drift{from{transform:translateY(-5px)}to{transform:translateY(5px)}}
 .cloud{animation:cloud 60s linear infinite alternate}
 @keyframes cloud{from{transform:translateX(-14px)}to{transform:translateX(26px)}}
@@ -105,8 +118,7 @@ const CSS = `${FLOCK_CSS}
 .burst3{animation:burst3 4s linear infinite}
 @keyframes burst1{0%{opacity:1}6%{opacity:0}}
 @keyframes burst2{0%{opacity:0}6%{opacity:1}14%{opacity:0}}
-@keyframes burst3{0%,13.9%{opacity:0}14%{opacity:1}55%,100%{opacity:0}}
-@media (prefers-reduced-motion:reduce){*:not(.t){animation:none!important}}`
+@keyframes burst3{0%,13.9%{opacity:0}14%{opacity:1}55%,100%{opacity:0}}`
 
 const FLOWER_SPOTS = [
   [126, 214], [246, 206], [18, 206], [84, 200], [282, 202], [346, 214],
@@ -122,18 +134,64 @@ const confetti = (pieces: number): string => {
   return out
 }
 
-// How far into its plans the flock is.
-const since = (elapsed: number) => `--e:-${elapsed.toFixed(1)}s`
+const svg = (css: string, defs: string, body: string, start = ''): string =>
+  `<svg xmlns="http://www.w3.org/2000/svg" ${FRAME}><style>${css}
+@media (prefers-reduced-motion:reduce){*:not(.t){animation:none!important}.say,.early{opacity:0}}</style>${defs}<g style="${start}" transform="translate(0 .5)" fill="none" stroke-width="1">${body}</g></svg>`
 
-const wrap = (css: string, body: string, start: string): string =>
-  `<svg xmlns="http://www.w3.org/2000/svg" ${FRAME}><style>${CSS}
-${art.BIRD_CSS}${css}</style>${FLOCK_DEFS}<g style="${start}" transform="translate(0 .5)" fill="none" stroke-width="1">${body}</g></svg>`
+const notes = (spots: readonly (readonly [number, number])[], gap: number, more = ''): string =>
+  spots
+    .map(([x, y], i) =>
+      at(x, y, art.NOTES[i % art.NOTES.length] ?? '', ` class="rise" style="animation-delay:-${(i * gap).toFixed(1)}s${more}"`),
+    )
+    .join('')
 
-/**
- * The whole week is used, and the full flock has a party. It is the same at any
- * hour. `partySign` goes over it.
- */
-export const party = (seed: number, elapsed = 0): string => {
+export type Backdrop = {
+  /** How many toucans there are: the sky gets happier with each few. */
+  count: number
+  /** Seconds after midnight. */
+  seconds: number
+  today: readonly Today[]
+  isLastCall: boolean
+}
+
+/** Everything behind the toucans. It is a picture of its own, so that they can change without it. */
+export const backdrop = ({ count, seconds, today, isLastCall }: Backdrop): string => {
+  let flowers = ''
+  FLOWER_SPOTS.slice(0, Math.max(0, count - 3)).forEach(([x, y], i) => {
+    flowers += at(x, y, art.FLOWERS[i % art.FLOWERS.length] ?? '')
+  })
+  const day = festive(today)
+  const hasRainbow = count >= 9 && today.every(({ id }) => id !== 'st-patricks')
+
+  let out = BURST + sky(seconds, count >= 6)
+  out += byDay(
+    seconds,
+    (hasRainbow ? `<g opacity=".75">${at(50, 66, art.RAINBOW)}</g>` : '') +
+      at(112, 4, art.CLOUD_A, ' class="cloud"') +
+      at(196, -42, art.CLOUD_B, ' class="cloud" style="animation-duration:43s"'),
+  )
+  if (isLastCall) {
+    out += sunset()
+  }
+  out += land(flowers) + day.behind + day.front
+
+  if (count >= 16) {
+    ;([[116, 168], [230, 164], [126, -8]] as const).forEach(([x, y], i) => {
+      out += at(x, y, art.BALLOONS[i] ?? '', ` class="float" style="animation-delay:-${i * 1.3}s"`)
+    })
+  }
+  if (count >= 5) {
+    out += notes(([[158, 74], [206, 70], [132, 184], [222, 180], [190, 176]] as const).slice(0, Math.ceil(count / 5)), 1.7)
+  }
+  if (count >= 20) {
+    out += confetti(26)
+  }
+
+  return svg(SKY_CSS + groundCss(groundFor(today)) + CSS, '', out + day.air + fireflies(seconds), startAt(seconds))
+}
+
+/** Behind the party, the same at any hour. */
+export const partyBackdrop = (): string => {
   let out = BURST + partySky()
   ;(
     [
@@ -143,70 +201,87 @@ export const party = (seed: number, elapsed = 0): string => {
   ).forEach(([x, y], i) => {
     out += firework(x, y, PARTY_COLORS[i % 6] ?? '#ffffff', -i * 0.47)
   })
-  out += land('')
-  out += partyLights()
-  out += at(12, 190, art.SPEAKER, ' class="thump"')
-  out += at(322, 190, art.SPEAKER, ' class="thump"')
+  out += land('') + partyLights()
+  out += at(12, 190, art.SPEAKER, ' class="thump"') + at(322, 190, art.SPEAKER, ' class="thump"')
 
-  const birds = flock(MAX_TOUCANS, MAX_TOUCANS, seed, true)
-  out += `<g class="beat">${birds.body}</g>`
-  out += at(162, 207, art.CAKE, ' class="thump"')
-  ;([[34, 172], [322, 172], [140, 180], [216, 176]] as const).forEach(([x, y], i) => {
-    out += at(x, y, art.NOTES[i % art.NOTES.length] ?? '', ` class="rise" style="animation-delay:-${i * 1.2}s;animation-duration:2.5s"`)
-  })
-
-  return wrap(PARTY_SKY_CSS + birds.css, out, since(elapsed))
+  return svg(CSS + PARTY_SKY_CSS, '', out)
 }
 
-/**
- * The whole picture for `count` toucans, of which those from `from` on are just
- * arriving, at `seconds` after midnight. The same numbers always give the same
- * text, so a redraw for another reason does not restart the birds. `seed` is
- * what the flock gets up to, and `elapsed` how many seconds it has been at it.
- */
-export const scene = (
-  count: number,
-  from: number,
-  seconds: number,
-  seed = seconds,
-  elapsed = 0,
-): string => {
-  // Only the last few fly in at once: each carries its flying drawings too.
-  const firstNew = Math.max(from, count - 4)
-  let flowers = ''
-  FLOWER_SPOTS.slice(0, Math.max(0, count - 3)).forEach(([x, y], i) => {
-    flowers += at(x, y, art.FLOWERS[i % art.FLOWERS.length] ?? '')
-  })
+// One flies by and pulls some words after it.
+const banner = (words: string): string => {
+  const wide = words.length * 6 + 9
 
-  let out = sky(seconds, count >= 6)
-  out += byDay(
-    seconds,
-    (count >= 9 ? `<g opacity=".75">${at(50, 66, art.RAINBOW)}</g>` : '') +
-      at(112, 4, art.CLOUD_A, ' class="cloud"') +
-      at(196, -42, art.CLOUD_B, ' class="cloud" style="animation-duration:43s"'),
+  return (
+    `<g transform="translate(0 -14)"><g class="tow"><g class="wave"><path stroke="#4a2c18" d="M${wide} 8h14"/>` +
+    `<path fill="#9c1f33" stroke="none" d="M-9 2h9v14h-9l5-7zM0 0h${wide}v17h-${wide}z"/><path fill="#fff3d0" stroke="none" d="M1 1h${wide - 2}v15h-${wide - 2}z"/><path fill="#c9283a" stroke="none" d="${letters(words, 5, 1, true, 5)}"/>` +
+    `<g transform="translate(${wide + 10} -12)"><use href="#F"/></g></g></g></g>`
   )
-  out += land(flowers)
+}
 
-  if (count >= 16) {
-    ;([[116, 168], [230, 164], [126, -8]] as const).forEach(([x, y], i) => {
-      out += at(x, y, art.BALLOONS[i] ?? '', ` class="float" style="animation-delay:-${i * 1.3}s"`)
-    })
+const TOW_CSS = `
+.tow{animation:tow 30s linear var(--e) infinite}
+@keyframes tow{from{transform:translateX(-200px)}70%,to{transform:translateX(370px)}}
+.wave{animation:wave 1.4s ease-in-out infinite alternate}
+@keyframes wave{from{transform:translateY(-2px)}to{transform:translateY(3px)}}`
+
+/**
+ * The toucans, with nothing behind them. The same numbers always give the same
+ * text, so a redraw for another reason does not restart them.
+ */
+export const toucans = (look: Flock, words: string | null = null): string => {
+  const { css, body, defs } = flock(look)
+  let out = body
+  if (look.isParty) {
+    out =
+      `<g class="beat">${body}</g>` +
+      at(162, 207, art.CAKE, ' class="thump"') +
+      notes([[34, 172], [322, 172], [140, 180], [216, 176]], 1.2, ';animation-duration:2.5s')
+  } else if (words !== null) {
+    out += banner(words)
   }
 
-  const birds = flock(count, firstNew, seed, false)
-  out += birds.body
+  return svg(
+    FLOCK_CSS + art.BIRD_CSS + (look.isParty ? CSS : words === null ? '' : TOW_CSS) + css,
+    defs,
+    out,
+    `--e:-${look.elapsed.toFixed(1)}s`,
+  )
+}
 
-  if (count >= 5) {
-    ;([[158, 74], [206, 70], [132, 184], [222, 180], [190, 176]] as const)
-      .slice(0, Math.ceil(count / 5))
-      .forEach(([x, y], i) => {
-        out += at(x, y, art.NOTES[i % art.NOTES.length] ?? '', ` class="rise" style="animation-delay:-${i * 1.7}s"`)
-      })
-  }
+/** One toucan by itself for the album; a shadow of it when it has not come yet. */
+export const portrait = (species: number, isFound: boolean, isBusy = false): string => {
+  const kind = TOUCANS[species]
+  const gear = kind?.gear ?? []
+  const patterns = kind?.pattern === undefined ? [] : [kind.pattern]
+  const vars = [
+    kind?.colors ?? '',
+    ...gear.map(name => `--g-${name}:inline`),
+    ...patterns.map(name => `--p-${name}:inline`),
+    kind?.fade === undefined || !isFound ? '' : `opacity:${kind.fade}`,
+  ]
+    .filter(one => one !== '')
+    .join(';')
+  const [sky, low] = CARD[kind?.rarity ?? 0] ?? ['#8fd0f0', '#6cb4dc']
 
-  if (count >= 20) {
-    out += confetti(26)
-  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="248" height="224" viewBox="-12 -19 62 56" shape-rendering="crispEdges"><style>${art.BIRD_CSS}${isBusy ? `${FLOCK_CSS}` : ''}${isFound ? '' : 'path{stroke:#2a3148!important}'}</style>${only(gear, patterns, isBusy)}<rect x="-12" y="-19" width="62" height="56" fill="${isFound ? sky : '#4a5270'}"/><rect x="-12" y="30" width="62" height="7" fill="${isFound ? low : '#3b4260'}"/><g transform="translate(0 .5)" fill="none" stroke-width="1" style="--d:0s;${vars}">${isBusy ? `<g transform="translate(15 34)"><g class="k jump"><g transform="translate(-15 -34)"><use href="#H"/></g></g></g>` : '<use href="#B"/>'}</g></svg>`
+}
 
-  return wrap(SKY_CSS + birds.css, out + fireflies(seconds), `${startAt(seconds)};${since(elapsed)}`)
+// The sky and the ground on a card, by rarity.
+const CARD: readonly (readonly [string, string])[] = [
+  ['#a8dcf4', '#7cc653'],
+  ['#b8ecc0', '#4f9a5c'],
+  ['#9cc0ff', '#4a6cc8'],
+  ['#d8b4ff', '#8a4fd0'],
+  ['#ffe9a0', '#e8a82e'],
+]
+
+// A card needs one drawing out of them all.
+const only = (gear: readonly string[], patterns: readonly string[], isBusy: boolean): string => {
+  const defs = defsFor(gear, patterns)
+  const end = defs.indexOf('<g id="B">')
+  const id = isBusy ? 'H' : 'B'
+  const from = defs.indexOf(`<g id="${id}">`)
+  const to = defs.indexOf(`<g id="${isBusy ? 'Z' : 'H'}">`)
+
+  return `${defs.slice(0, end)}${defs.slice(from, to)}</defs>`
 }

@@ -1,4 +1,8 @@
 import * as art from './art'
+import { dice, pick } from './dice'
+import type { Holiday } from './holiday'
+import { letters } from './sign'
+import { GEAR, PATTERNS, TOUCANS } from './species'
 
 type Point = readonly [x: number, y: number]
 
@@ -69,19 +73,82 @@ const ACTS: Readonly<Record<string, string>> = {
     go('yoyo', '<path stroke="#f4f4f4" d="M30-12h1m-1 1h1m-1 1h1m-1 1h1m-1 1h1m-1 1h1m-1 1h1m-1 1h1m-1 1h1m-1 1h1m-1 1h1m-1 1h1"/><path stroke="#ff5d6c" d="M29 0h3m-4 1h5m-5 1h5m-5 1h5m-4 1h3"/>'),
   dance: go('turn', go('hop', use('H'))),
 }
+// What all of them do for a moment when Claude is done, or when something went wrong.
+const MOODS: Readonly<Record<string, string>> = {
+  cheer:
+    go('hop', use('H')) +
+    [0, 0.5, 1].map((late, i) => go('puff', `<path stroke="${['#ffe04a', '#ff9ed2', '#7fe6ff'][i]}" d="M${[2, 18, 34][i]}-4h1m-2 1h3m-2 1h1"/>`, late)).join(''),
+  fright:
+    go('shake', use('B')) +
+    '<path stroke="#ff5d6c" d="M18-13h4m-4 1h4m-4 1h4m-4 1h4m-3 1h2m-2 1h2m-2 2h2m-2 1h2"/><path stroke="#7fe6ff" d="M5 4h1m-2 1h3m-3 1h3m4-7h1m-2 1h3m-3 1h3"/>',
+}
 const ALL = Object.keys(ACTS)
 const PARTY = ['dance', 'phones', 'ukulele', 'juggle', 'flip', 'coconut', 'dance']
 
 const HAT = `<g style="opacity:var(--hat,0)">${at(13, -5, art.HAT)}</g>`
 const SHADES = `<g style="opacity:var(--cool,0)">${at(17, 7, art.SHADES)}</g>`
 
-/** Every drawing once; each toucan only points at them. */
-export const FLOCK_DEFS = `<defs><g id="B">${art.PERCHED}${SHADES}${HAT}</g><g id="H">${art.HAPPY}${SHADES}${HAT}</g><g id="Z">${art.ASLEEP}${HAT}</g><g id="F">${art.FLYING}<g class="a">${art.WING_UP}</g><g class="b">${art.WING_DOWN}</g>${at(7, 5, SHADES + HAT)}</g>${ALL.map(name => `<g id="${name}">${ACTS[name]}</g>`).join('')}</defs>`
+// What a toucan wears is in every drawing of it, and shows on those that have it.
+const shown = (name: string, body: string) =>
+  `<g style="display:var(--${name},none)">${body}</g>`
+
+/** Every drawing once; each toucan only points at them. With what is worn in this picture. */
+export const defsFor = (
+  gear: readonly string[] = [],
+  patterns: readonly string[] = [],
+): string => {
+  const worn = (isUnder: boolean) =>
+    gear
+      .filter(name => (GEAR[name]?.isUnder === true) === isUnder)
+      .map(name => shown(`g-${name}`, use(`g-${name}`)))
+      .join('')
+  const feathers = (which: 0 | 1) =>
+    patterns.map(name => shown(`p-${name}`, use(`p-${name}${which}`))).join('')
+  const [under, over] = [worn(true), worn(false)]
+
+  return `<defs>${gear.map(name => `<g id="g-${name}">${GEAR[name]?.body ?? ''}</g>`).join('')}${patterns.map(name => `<g id="p-${name}0">${PATTERNS[name]?.[0] ?? ''}</g><g id="p-${name}1">${PATTERNS[name]?.[1] ?? ''}</g>`).join('')}<g id="B">${under}${art.PERCHED}${feathers(0)}${SHADES}${HAT}${over}</g><g id="H">${under}${art.HAPPY}${feathers(0)}${SHADES}${HAT}${over}</g><g id="Z">${under}${art.ASLEEP}${feathers(0)}${HAT}${over}</g><g id="F">${at(7, 5, under)}${art.FLYING}${feathers(1)}<g class="a">${art.WING_UP}</g><g class="b">${art.WING_DOWN}</g>${at(7, 5, SHADES + HAT + over)}</g>${[...Object.entries(ACTS), ...Object.entries(MOODS)].map(([name, body]) => `<g id="${name}">${body}</g>`).join('')}</defs>`
+}
+
+// What they wear on a holiday, if they have no hat of their own.
+const COSTUMES: Readonly<Record<Holiday, readonly string[]>> = {
+  'rosh-hashanah': ['honey', 'kippah'],
+  hanukkah: ['candle', 'kippah'],
+  purim: ['crown', 'pirate', 'wizard', 'cowboy', 'mask'],
+  passover: ['kippah', 'matzah'],
+  'yom-haatzmaut': ['flag', 'kippah'],
+  'lag-baomer': ['marshmallow', 'headband'],
+  shavuot: ['daisies', 'cheesecake'],
+  christmas: ['santa'],
+  halloween: ['witch', 'cape', 'zombie'],
+  thanksgiving: ['turkey'],
+  'st-patricks': ['leprechaun'],
+  'july-4': ['unclesam'],
+}
+
+/** What toucan `species` wears in place `index`, two in three of them dressed for the day. */
+export const outfit = (
+  species: number,
+  index: number,
+  days: readonly Holiday[],
+): readonly string[] => {
+  const own = TOUCANS[species]?.gear ?? []
+  const day = days[index % Math.max(1, days.length)]
+  const hasHat = own.some(name => GEAR[name]?.isHat === true)
+  if (day === undefined || index % 3 === 2 || hasHat) {
+    return own
+  }
+  const all = COSTUMES[day]
+  const more = all[Math.floor(index / Math.max(1, days.length)) % all.length] as string
+
+  return own.includes(more) ? own : [...own, more]
+}
 
 export const FLOCK_CSS = `
 .a,.b{animation:flap .28s step-end infinite}
 .b{animation-delay:-.14s;opacity:0}
 @keyframes flap{0%{opacity:1}50%{opacity:0}}
+.shake{animation:shake .16s step-end var(--d) infinite}
+@keyframes shake{0%{transform:translateX(-1px)}50%{transform:translateX(1px)}}
 .m,.f,.v{animation:none var(--l) step-end var(--e,0s) infinite}
 .m{animation-timing-function:linear}
 .nod,.tap,.strum,.turn,.hop,.flip,.sip,.yoyo,.doze,.snore,.page,.toss,.puff,.drift{animation:nod .8s step-end var(--d) infinite}
@@ -119,20 +186,23 @@ export const FLOCK_CSS = `
 .late{animation:late 2.6s step-end both}
 @keyframes late{0%{opacity:0}to{opacity:1}}
 .early{opacity:0;animation:early 2.6s step-end both}
-@keyframes early{0%{opacity:1}to{opacity:0}}`
+@keyframes early{0%{opacity:1}to{opacity:0}}
+.k{transform-origin:0 -17px;animation:kflip 1.1s ease-in-out both}
+.k.jump{animation-name:kjump}.k.spin{animation-name:kspin}.k.wobble{animation-name:kwobble}.k.puffup{animation-name:kpuff}.k.loop{animation:kloop 1.4s ease-in-out both}
+@keyframes kflip{15%{transform:translateY(3px)}55%{transform:translateY(-24px) rotate(-200deg)}to{transform:rotate(-360deg)}}
+@keyframes kjump{12%{transform:scale(1.15,.8)}35%{transform:translateY(-30px) scale(.9,1.15)}60%{transform:scale(1.2,.75)}75%{transform:translateY(-10px)}90%,to{transform:none}}
+@keyframes kspin{0%,25%,50%,75%,to{transform:scaleX(1)}12%,37%,62%,87%{transform:scaleX(-1)}}
+@keyframes kwobble{15%,55%{transform:rotate(22deg)}35%,75%{transform:rotate(-22deg)}90%,to{transform:none}}
+@keyframes kpuff{25%,60%{transform:translateY(-8px) scale(1.65)}75%{transform:scale(.85)}to{transform:none}}
+@keyframes kloop{25%{transform:translate(20px,-14px) rotate(-90deg)}50%{transform:translate(0,-34px) rotate(-180deg)}75%{transform:translate(-20px,-14px) rotate(-270deg)}to{transform:rotate(-360deg)}}
+.say{animation:say 1.7s step-end both}
+@keyframes say{0%{opacity:1}to{opacity:0}}`
 
-/** The same seed gives the same flock. */
-const dice = (seed: number) => {
-  let state = (Math.floor(seed) * 2654435761 + 12345) >>> 0
-
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0
-    let t = Math.imul(state ^ (state >>> 15), state | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
+/** What a toucan can do when it is clicked. */
+export const TRICKS = ['flip', 'jump', 'spin', 'wobble', 'puffup', 'loop'] as const
+const SHOUTS = ['SQUAWK!', 'RAWK!', 'HEY!', 'BOOP!', 'AGAIN!', 'TOUCAN!'] as const
+export type Trick = { bird: number; number: number }
+export type Mood = 'calm' | 'work' | 'cheer' | 'fright'
 
 export type Move = { bird: number; from: number; to: number; at: number; lasts: number }
 
@@ -187,23 +257,27 @@ const put = ([x, y]: readonly [number, number]) =>
   `translate:${Math.round(x)}px ${Math.round(y)}px`
 // On its perch a toucan looks to the middle; in the air, where it is going.
 const face = (isLeft: boolean) => `scale:${isLeft ? -1 : 1} 1`
-const looks = ([x]: Point) => face(x > 180)
-
-const pick = <T,>(from: readonly T[], roll: () => number): T =>
-  from[Math.floor(roll() * from.length)] as T
 
 const COLORS = ['#ff5d9e', '#4ac8ff', '#9a6bff', '#ff9f40', '#3fcf7f']
 
-/** `count` toucans, those from `firstNew` on just coming in, and their keyframes. */
-export const flock = (
-  count: number,
-  firstNew: number,
-  seed: number,
-  isParty: boolean,
-): { css: string; body: string } => {
+type Way = readonly [time: number, x: number, y: number]
+/** What one toucan does, and goes on doing: the whole plan runs `length` seconds, round and round. */
+export type Flight = {
+  index: number
+  home: Point
+  length: number
+  way: readonly Way[]
+  look: readonly (readonly [time: number, isLeft: boolean])[]
+  air: readonly (readonly [from: number, to: number])[]
+  acts: readonly string[]
+  late: number
+  color: string
+}
+
+/** The plans of `count` toucans. The same numbers always give the same plans. */
+export const flights = (count: number, seed: number, isParty: boolean): readonly Flight[] => {
   const roll = dice(seed * 31 + count)
-  let css = ''
-  const bodies: { y: number; body: string }[] = []
+  const all: Flight[] = []
 
   PERCHES.forEach((row, group) => {
     const places = isParty ? onSpeakers(row) : row
@@ -214,74 +288,179 @@ export const flock = (
     const { moves, length } = plan(places, birds, roll, isParty ? 5 : 10)
 
     for (let bird = 0; bird < birds; bird++) {
-      const index = group + bird * PERCHES.length
-      const own = moves.filter(move => move.bird === bird)
       const home = places[bird] as Point
-      const path: Stop[] = [[0, put(home)]]
-      const look: Stop[] = [[0, looks(home)]]
-      const air: Stop[] = [[0, 'opacity:0']]
-      let last = ''
-      let poses = ''
+      const way: Way[] = [[0, ...home]]
+      const look: [number, boolean][] = [[0, home[0] > 180]]
+      const air: [number, number][] = []
+      const acts: string[] = []
 
-      own.forEach((move, k) => {
+      for (const move of moves.filter(one => one.bird === bird)) {
         const a = places[move.from] as Point
         const b = places[move.to] as Point
         const lift = 14 + roll() * 16
-        path.push([move.at, put(a)])
+        const lands = move.at + move.lasts
+        way.push([move.at, ...a])
         for (const s of [0.2, 0.5, 0.8]) {
-          path.push([
+          way.push([
             move.at + move.lasts * s,
-            put([
-              a[0] + (b[0] - a[0]) * s,
-              Math.max(-40, a[1] + (b[1] - a[1]) * s - lift * 4 * s * (1 - s)),
-            ]),
+            a[0] + (b[0] - a[0]) * s,
+            Math.max(-40, a[1] + (b[1] - a[1]) * s - lift * 4 * s * (1 - s)),
           ])
         }
-        const lands = move.at + move.lasts
-        path.push([lands, put(b)])
-        look.push([move.at, face(b[0] < a[0])], [lands, looks(b)])
-        air.push([move.at, 'opacity:1'], [lands, 'opacity:0'])
-
+        way.push([lands, ...b])
+        look.push([move.at, b[0] < a[0]], [lands, b[0] > 180])
+        air.push([move.at, lands])
         // What it does until this flight, from when the one before landed.
-        const before = own[k - 1]
-        const name = `v${index}${'abcdefghijklmnop'[k]}`
-        const act = pick((isParty ? PARTY : ALL).filter(one => one !== last), roll)
-        last = act
-        const since = before === undefined ? 0 : before.at + before.lasts
-        const shown: Stop[] =
-          k === 0
-            ? // The last perch is the first one again, so it goes on there.
-              [[0, 'opacity:1'], [move.at, 'opacity:0'], [(own.at(-1) as Move).at + (own.at(-1) as Move).lasts, 'opacity:1']]
-            : [[0, 'opacity:0'], [since, 'opacity:1'], [move.at, 'opacity:0']]
-        css += frames(name, length, shown)
-        poses += `<g class="v" style="animation-name:${name};opacity:${k === 0 ? 1 : 0}">${use(act)}</g>`
-      })
-      path.push([length, put(home)])
-      css += frames(`m${index}`, length, path) + frames(`f${index}`, length, look) + frames(`w${index}`, length, air)
-
-      const hasHat = isParty || (count >= 12 && index % 3 === 0)
-      const isCool = index % (isParty ? 3 : 7) === 1
-      const isNew = index >= firstNew
-      const wait = isNew ? ((index - firstNew) * 0.5).toFixed(1) : ''
-      const life = `<g class="m" style="animation-name:m${index};${put(home)}"><g class="f" style="animation-name:f${index};${looks(home)}"><g transform="translate(-15 -34)">${poses}</g><g class="v" style="animation-name:w${index};opacity:0">${use('F', ' x="-20" y="-32"')}</g></g></g>`
-      const vars = `--l:${length.toFixed(2)}s;--d:calc(var(--e,0s) - ${(roll() * 9).toFixed(1)}s)${hasHat ? `;--hat:1;color:${pick(COLORS, roll)}` : ''}${isCool ? ';--cool:1' : ''}`
-      const isEast = home[0] > 180
-      const delay = `style="animation-delay:${wait}s"`
-
-      bodies.push({
-        y: home[1],
-        body: isNew
-          ? `<g style="${vars}"><g class="late" ${delay}>${life}</g><g class="early" ${delay}><g class="in${isEast ? ' east' : ''}" ${delay}><g style="${put(home)}"><g style="${face(isEast)}">${use('F', ' x="-20" y="-32"')}</g></g></g></g></g>`
-          : `<g style="${vars}">${life}</g>`,
+        acts.push(pick((isParty ? PARTY : ALL).filter(one => one !== acts.at(-1)), roll))
+      }
+      way.push([length, ...home])
+      all.push({
+        index: group + bird * PERCHES.length,
+        home, length, way, look, air, acts,
+        late: roll() * 9,
+        color: pick(COLORS, roll),
       })
     }
   })
 
+  // Those nearer to the front are drawn over the others.
+  return all.sort((a, b) => a.home[1] - b.home[1])
+}
+
+/** Where a toucan is `elapsed` seconds into its plan. */
+export const whereIs = (flight: Flight, elapsed: number) => {
+  const time = elapsed % flight.length
+  const next = Math.max(1, flight.way.findIndex(([at]) => at > time))
+  const [from, ax, ay] = flight.way[next - 1] as Way
+  const [to, bx, by] = flight.way[next] as Way
+  const t = to > from ? (time - from) / (to - from) : 0
+
   return {
-    css,
-    body: bodies
-      .sort((a, b) => a.y - b.y)
-      .map(one => one.body)
-      .join(''),
+    x: ax + (bx - ax) * t,
+    y: ay + (by - ay) * t,
+    isLeft: flight.look.findLast(([at]) => at <= time)?.[1] ?? false,
+    isFlying: flight.air.some(([a, b]) => time >= a && time < b),
   }
+}
+
+/** The toucan at a point of the picture, the front one if there are more, or null. */
+export const toucanAt = (
+  all: readonly Flight[],
+  elapsed: number,
+  x: number,
+  y: number,
+): number | null => {
+  let best: { index: number; far: number } | null = null
+  for (const flight of all) {
+    const bird = whereIs(flight, elapsed)
+    const across = (x - bird.x) * (bird.isLeft ? -1 : 1)
+    const up = bird.y - y
+    if (across >= -20 && across <= 32 && up >= -5 && up <= 40) {
+      // Two may touch: it is the one whose middle is nearer.
+      const far = Math.hypot(across - 5, up - 17)
+      if (best === null || far <= best.far) {
+        best = { index: flight.index, far }
+      }
+    }
+  }
+
+  return best?.index ?? null
+}
+
+export type Flock = {
+  /** A place in `TOUCANS` for each, in the order they came. */
+  birds: readonly number[]
+  /** Those from here on are just coming in. */
+  firstNew: number
+  seed: number
+  elapsed: number
+  isParty: boolean
+  days: readonly Holiday[]
+  mood: Mood
+  trick: Trick | null
+}
+
+// What one says when it is clicked, over its head and inside the picture.
+const shout = (flight: Flight, { elapsed, trick }: Flock): string => {
+  const words = SHOUTS[(trick?.number ?? 0) % SHOUTS.length] as string
+  const { x, y } = whereIs(flight, elapsed)
+  const wide = words.length * 6 + 7
+  const left = Math.round(Math.min(350 - wide, Math.max(10, x - wide / 2)))
+  const top = Math.round(Math.max(-74, y - 58))
+
+  return `<g class="say" stroke="none"><path fill="#14141f" d="M${left - 1} ${top}h1v-1h${wide}v1h1v13h-1v1h-${wide}v-1h-1z"/><path fill="#ffffff" d="M${left} ${top}h${wide}v13h-${wide}z"/><path fill="#c9283a" d="${letters(words, top + 3, 1, true, left + 4)}"/></g>`
+}
+
+/** The flock, its keyframes, and the drawings it points at. */
+export const flock = (look: Flock): { css: string; body: string; defs: string } => {
+  const { birds, firstNew, seed, isParty, days, mood, trick } = look
+  const all = flights(birds.length, seed, isParty)
+  const gear = new Set<string>()
+  const patterns = new Set<string>()
+  let css = ''
+  let body = ''
+  let said = ''
+
+  for (const flight of all) {
+    const { index, home, length, acts, air } = flight
+    const kind = TOUCANS[birds[index] ?? 0] ?? TOUCANS[0]
+    const worn = outfit(birds[index] ?? 0, index, days)
+    worn.forEach(name => gear.add(name))
+    if (kind?.pattern !== undefined) {
+      patterns.add(kind.pattern)
+    }
+
+    const act = (name: string) =>
+      isParty || mood === 'calm'
+        ? name
+        : mood === 'work'
+          ? index % 2 === 0
+            ? 'laptop'
+            : name
+          : mood
+    let poses = ''
+    air.forEach(([start], k) => {
+      const name = `v${index}${'abcdefghijklmnop'[k]}`
+      const stops: Stop[] =
+        k === 0
+          ? // The last perch is the first one again, so it goes on there.
+            [[0, 'opacity:1'], [start, 'opacity:0'], [air.at(-1)?.[1] ?? length, 'opacity:1']]
+          : [[0, 'opacity:0'], [air[k - 1]?.[1] ?? 0, 'opacity:1'], [start, 'opacity:0']]
+      css += frames(name, length, stops)
+      poses += `<g class="v" style="animation-name:${name};opacity:${k === 0 ? 1 : 0}">${use(act(acts[k] as string))}</g>`
+    })
+    css +=
+      frames(`m${index}`, length, flight.way.map(([time, x, y]) => [time, put([x, y])])) +
+      frames(`f${index}`, length, flight.look.map(([time, isLeft]) => [time, face(isLeft)])) +
+      frames(`w${index}`, length, [[0, 'opacity:0'], ...air.flatMap(([from, to]): Stop[] => [[from, 'opacity:1'], [to, 'opacity:0']])])
+
+    const isClicked = trick?.bird === index
+    const own = `<g transform="translate(-15 -34)">${poses}</g><g class="v" style="animation-name:w${index};opacity:0">${use('F', ' x="-20" y="-32"')}</g>`
+    const life = `<g class="m" style="animation-name:m${index};${put(home)}"><g class="f" style="animation-name:f${index};${face(home[0] > 180)}">${isClicked ? `<g class="k ${TRICKS[(trick?.number ?? 0) % TRICKS.length]}">${own}</g>` : own}</g></g>`
+    const hasHat = isParty && !worn.some(name => GEAR[name]?.isHat === true)
+    const vars = [
+      `--l:${length.toFixed(2)}s`,
+      `--d:calc(var(--e,0s) - ${flight.late.toFixed(1)}s)`,
+      kind?.colors ?? '',
+      ...worn.map(name => `--g-${name}:inline`),
+      kind?.pattern === undefined ? '' : `--p-${kind.pattern}:inline`,
+      kind?.fade === undefined ? '' : `opacity:${kind.fade}`,
+      hasHat ? `--hat:1;color:${flight.color}` : '',
+      isParty && index % 3 === 1 ? '--cool:1' : '',
+    ]
+      .filter(one => one !== '')
+      .join(';')
+    const isEast = home[0] > 180
+    const delay = `style="animation-delay:${((index - firstNew) * 0.5).toFixed(1)}s"`
+
+    body +=
+      index >= firstNew
+        ? `<g style="${vars}"><g class="late" ${delay}>${life}</g><g class="early" ${delay}><g class="in${isEast ? ' east' : ''}" ${delay}><g style="${put(home)}"><g style="${face(isEast)}">${use('F', ' x="-20" y="-32"')}</g></g></g></g></g>`
+        : `<g style="${vars}">${life}</g>`
+    if (isClicked) {
+      said = shout(flight, look)
+    }
+  }
+
+  return { css, body: body + said, defs: defsFor([...gear], [...patterns]) }
 }

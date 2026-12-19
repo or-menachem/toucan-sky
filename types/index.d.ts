@@ -1,5 +1,25 @@
+/** As the names of `DECOR` in `hooks/decor.ts`. */
+export type Holiday =
+  | 'rosh-hashanah'
+  | 'hanukkah'
+  | 'purim'
+  | 'passover'
+  | 'yom-haatzmaut'
+  | 'lag-baomer'
+  | 'shavuot'
+  | 'christmas'
+  | 'halloween'
+  | 'thanksgiving'
+  | 'st-patricks'
+  | 'july-4'
+
 /** The weekly limit as a session last heard it, kept for every session to read. */
 export type Reading = { percent: number; resetsAt: number | null; at: number }
+
+/** Who came in which week. `ends` is the hour it ends, counted from 1970; `birds` are places in `TOUCANS`. */
+export type Flocks = {
+  weeks: readonly { ends: number; birds: readonly number[] }[]
+}
 
 /** What the sky draws: `from` is how many toucans were here before the last arrivals. */
 export type Week = {
@@ -13,6 +33,8 @@ export type Week = {
   tickedAt: number
   /** When the picture was last set to the local time. */
   drawnAt: number
+  /** Which toucans these are: places in `TOUCANS`, in the order they came. */
+  birds: readonly number[]
 }
 
 /** What the debug sliders ask for, in this session alone; null follows the real thing. */
@@ -23,7 +45,24 @@ export type Debug = {
   percent: number | null
   /** As `Week.from`, for the flock that `percent` gives. */
   from: number
+  holiday: Holiday | null
+  isLastCall: boolean
 }
+
+/** What the person has open, and the toucan they clicked last. */
+export type View = {
+  isAlbum: boolean
+  page: number
+  /** The toucan picked in the album, a place in `TOUCANS`. */
+  species: number | null
+  isQuiet: boolean
+  /** Counts the clicks, so that each does something new. */
+  clicks: number
+  trick: { bird: number; number: number; at: number } | null
+}
+
+/** What this session's Claude makes the flock do. */
+export type Feeling = { mood: 'calm' | 'work' | 'cheer' | 'fright'; at: number }
 
 export type SliderProps = {
   label: string
@@ -36,6 +75,12 @@ export type SliderProps = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'toucan-sky': { week: Shaped<Week>; debug: Shaped<Debug> }
+    'toucan-sky': {
+      week: Shaped<Week>
+      debug: Shaped<Debug>
+      flocks: Shaped<Flocks>
+      view: Shaped<View>
+      feeling: Shaped<Feeling>
+    }
   }
 }

@@ -1,5 +1,5 @@
 import * as art from './art'
-import { FLOCK_CSS, FLOCK_DEFS } from './flock'
+import { FLOCK_CSS, defsFor } from './flock'
 import { FRAME, TOP } from './frame'
 import { SIGN_CSS, letters, ticking } from './sign'
 
@@ -127,7 +127,7 @@ export const partySign = (percent: number, left: number | null): string => {
 
   return `<svg xmlns="http://www.w3.org/2000/svg" ${FRAME}><style>${FLOCK_CSS}
 ${art.BIRD_CSS}${SIGN_CSS}${CSS}
-@media (prefers-reduced-motion:reduce){*{animation:none!important}.giant,.conga,.shot{display:none}}</style>${FLOCK_DEFS}<defs>${art.BALLOONS.map((one, i) => `<g id="q${i}">${one}</g>`).join('')}</defs><g style="--p:-${start.toFixed(2)}s;--d:-${start.toFixed(2)}s"><g fill="none" stroke-width="1" transform="translate(0 .5)">${balloons()}${rain()}${conga()}${cannons()}</g><g fill="none">${giant(true)}${giant(false)}</g>${title(`${Math.round(percent)}%`, 0, 5, 0)}${title('TOUCAN PARTY!', 43, 2, 1)}${
+@media (prefers-reduced-motion:reduce){*{animation:none!important}.giant,.conga,.shot{display:none}}</style>${defsFor()}<defs>${art.BALLOONS.map((one, i) => `<g id="q${i}">${one}</g>`).join('')}</defs><g style="--p:-${start.toFixed(2)}s;--d:-${start.toFixed(2)}s"><g fill="none" stroke-width="1" transform="translate(0 .5)">${balloons()}${rain()}${conga()}${cannons()}</g><g fill="none">${giant(true)}${giant(false)}</g>${title(`${Math.round(percent)}%`, 0, 5, 0)}${title('TOUCAN PARTY!', 43, 2, 1)}${
     left === null
       ? ''
       : `<path fill="#2a0f4a" opacity=".75" d="M136 62h88v13h-88z"/>${ticking(left, 65)}`

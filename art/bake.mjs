@@ -2,6 +2,8 @@
 // Run after editing: node art/bake.mjs
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { GEAR, INKS, PATTERNS, RARITIES, TOUCANS } from './species.mjs'
+import { drawHolidays } from './holidays.mjs'
 
 let seed = 7
 const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
@@ -39,7 +41,7 @@ class Px {
 }
 
 // ---- Toucans. Feet at (15,33) perched; body centre at (20,17) flying.
-const K = { ink: '#14141f', body: '#1f2030', sheen: '#39405e', rim: '#5a668c', bib: '#ffe04a', bibHi: '#fff3a0', bibLo: '#f2b52c', red: '#e23b3b', foot: '#5b8fd6', eye: '#8be04e', lime: '#b6e84a', limeHi: '#e0ff8a', org: '#ff9a2e', orgLo: '#e8701c', blue: '#3fb4d8', tip: '#c9283a', line: '#4a2012', pink: '#ff8fa0' }
+const K = { ink: '#14141f', body: '#1f2030', sheen: '#39405e', rim: '#5a668c', bib: '#ffe04a', bibHi: '#fff3a0', bibLo: '#f2b52c', red: '#e23b3b', foot: '#5b8fd6', eye: '#8be04e', lime: '#b6e84a', limeHi: '#e0ff8a', org: '#ff9a2e', orgLo: '#e8701c', blue: '#3fb4d8', tip: '#c9283a', line: '#4a2012', pink: '#ff8fa0', pupil: '#14141e' }
 function beak(s, x0, y0, len, open) {
   for (let i = 0; i < len; i++) {
     const t = i / (len - 1), top = Math.round(y0 + 6.2 * t ** 2.3), mid = Math.round(y0 + 5 + 3 * t), bot = Math.round(y0 + 9 + 1.2 * Math.sin(t * 2.2) - 1.5 * t ** 3)
@@ -51,10 +53,10 @@ function beak(s, x0, y0, len, open) {
   }
 }
 function face(s, x, y, happy) {
-  if (happy === 'asleep') { s.oval(x + 1.5, y + 1.5, 3.4, 3, K.eye); s.rows(x - 1, y + 2, ['kkkkk'], { k: K.ink }); return }
+  if (happy === 'asleep') { s.oval(x + 1.5, y + 1.5, 3.4, 3, K.eye); s.rows(x - 1, y + 2, ['kkkkk'], { k: K.pupil }); return }
   s.oval(x + 1.5, y + 1.5, 3.4, 3, K.eye)
-  if (happy) s.rows(x - 1, y, ['.kk..', 'k..k.', '.....'], { k: K.ink })
-  else s.rows(x, y, ['wkk', 'kkk', 'kkk'], { w: '#fff', k: K.ink })
+  if (happy) s.rows(x - 1, y, ['.kk..', 'k..k.', '.....'], { k: K.pupil })
+  else s.rows(x, y, ['wkk', 'kkk', 'kkk'], { w: '#fff', k: K.pupil })
 }
 function perched(happy) {
   const s = new Px(44, 36)
@@ -215,7 +217,71 @@ const out = {ARM: arm(), UKULELE: ukulele(), LAPTOP: sprite(15, LAPTOP, { g: '#8
 const lists = { FLOWERS: ['#ff7bac', '#ffffff', '#b48bff', '#ff6b5c'].map(flower), BALLOONS: [balloon('#ff5d6c', '#c9364a', '#ffc0c6'), balloon('#4aa8ff', '#2b78cc', '#c4e4ff'), balloon('#ffcf3f', '#e09a1e', '#fff3b8')], NOTES: ['#ffffff', '#ffe04a', '#ff9ed2'].map(note) }
 let ts = '// Written by art/bake.mjs. Edit that file and run it again.\n'
 ts += `export const GROUND: readonly string[] = [\n${GROUND.map(c => `  '${c}',\n`).join('')}]\n`
-ts += `export const BIRD_CSS =\n  '${Object.entries(BIRD).map(([c, k]) => `.${k}{stroke:${c}}`).join('')}'\n`
+ts += `export const BIRD_CSS =\n  '${Object.entries(BIRD).map(([c, k]) => `.${k}{stroke:var(--${k[1].toUpperCase()},${c})}`).join('')}.ku{stroke:var(--U)}.kv{stroke:var(--V)}${''}'\n`
 for (const [k, v] of Object.entries(out)) { const t = v.svg(BIRDS.includes(k) ? BIRD : k === 'LAND' || k === 'TREES' ? SCENERY : undefined); console.log(k, t.length); ts += `export const ${k} =\n  '${t}'\n` }
 for (const [k, v] of Object.entries(lists)) ts += `export const ${k}: readonly string[] = [\n${v.map(s => `  '${s.svg()}',\n`).join('')}]\n`
 writeFileSync(fileURLToPath(new URL('../hooks/art.ts', import.meta.url)), ts)
+
+// ---- The 100 toucans: the same drawings, with other colors and things to wear.
+const mix = (a, b, t) => '#' + [1, 3, 5].map(i => { const p = parseInt(a.slice(i, i + 2), 16), q = parseInt(b.slice(i, i + 2), 16); return Math.round(p + (q - p) * t).toString(16).padStart(2, '0') }).join('')
+function colorsOf({ body, ink, bib, beak, eye, red, foot, inks = [] }) {
+  const c = {}
+  if (body) Object.assign(c, { body, ink: ink ?? mix(body, '#000000', .34), sheen: mix(body, '#ffffff', .2), rim: mix(body, '#ffffff', .4) })
+  if (bib) Object.assign(c, { bib, bibHi: mix(bib, '#ffffff', .45), bibLo: mix(bib, '#5a2a30', .16) })
+  if (beak) Object.assign(c, { limeHi: mix(beak[0], '#ffffff', .45), lime: beak[0], org: beak[1], orgLo: mix(beak[1], '#000000', .14), blue: beak[2], tip: beak[3], line: mix(beak[2], '#000000', .55) })
+  for (const [k, v] of Object.entries({ eye, red, foot })) if (v) c[k] = v
+  const vars = Object.entries(c).filter(([k, v]) => v !== K[k]).map(([k, v]) => `--${BIRD[K[k]][1].toUpperCase()}:${v}`)
+  inks.forEach((v, i) => vars.push(`--${'UV'[i]}:${v}`))
+  return vars.join(';')
+}
+// A pattern goes on the feathers, and the stone of an avocado on its belly.
+function patterned(name, s) {
+  const p = new Px(s.w, s.h), on = name === 'pit' ? [K.bib, K.bibHi, K.bibLo] : [K.body, K.ink]
+  for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (on.includes(s.get(x, y))) { const v = PATTERNS[name](x, y); if (v) p.set(x, y, typeof v === 'string' ? v : v === 1 ? '#u' : '#v') }
+  return p.svg({ '#u': 'ku', '#v': 'kv' })
+}
+const worn = ([x, y, rows]) => `<g transform="translate(${x} ${y})">${sprite(Math.max(...rows.map(r => r.length)), rows, INKS).svg()}</g>`
+const q = v => `'${String(v).replace(/'/g, "\\'")}'`
+let sp = `// Written by art/bake.mjs from art/species.mjs. Edit those and run it again.
+export type Toucan = {
+  name: string
+  /** A place in \`RARITIES\`. */
+  rarity: number
+  words: string
+  /** Its colors, as CSS variables that \`art.BIRD_CSS\` reads. */
+  colors: string
+  gear: readonly string[]
+  pattern?: string
+  /** The holiday it belongs to. */
+  day?: string
+  /** How solid it is, when one can look through it. */
+  fade?: number
+}
+export type Gear = { body: string; isUnder?: true; isHat?: true }
+export const RARITIES = [${RARITIES.map(q).join(', ')}] as const
+export const GEAR: Readonly<Record<string, Gear>> = {
+`
+for (const [k, g] of Object.entries(GEAR)) sp += `  ${k}: { body: ${q(worn(g.at))}${g.under ? ', isUnder: true' : ''}${g.head ? ', isHat: true' : ''} },\n`
+sp += '}\n/** On a toucan that sits, and on one that flies. */\nexport const PATTERNS: Readonly<Record<string, readonly [string, string]>> = {\n'
+for (const k of Object.keys(PATTERNS)) sp += `  ${k}: [${q(patterned(k, perched(true)))}, ${q(patterned(k, gliding()))}],\n`
+sp += '}\nexport const TOUCANS: readonly Toucan[] = [\n'
+for (const t of TOUCANS) sp += `  { name: ${q(t.name)}, rarity: ${t.rarity}, words: ${q(t.words)}, colors: ${q(colorsOf(t.look))}, gear: [${t.gear.map(q).join(', ')}]${t.look.pattern ? `, pattern: ${q(t.look.pattern)}` : ''}${t.day ? `, day: ${q(t.day)}` : ''}${t.fade ? `, fade: ${t.fade}` : ''} },\n`
+sp += ']\n'
+writeFileSync(fileURLToPath(new URL('../hooks/species.ts', import.meta.url)), sp)
+console.log('species', sp.length)
+
+// ---- The holidays.
+let hs = `// Written by art/bake.mjs from art/holidays.mjs. Edit those and run it again.
+export type Decor = {
+  /** Stands in front of the log, 60 wide and 30 high. */
+  main: string
+  bits: readonly string[]
+  /** The six colors of the trees' leaves, dark to light. */
+  leaves?: readonly string[]
+}
+export const DECOR = {
+`
+for (const [k, d] of Object.entries(drawHolidays(Px, sprite, INKS))) hs += `  ${q(k)}: {\n    main: ${q(d.main.svg())},\n    bits: [${d.bits.map(b => q(b.svg())).join(', ')}],${d.leaves ? `\n    leaves: [${d.leaves.map(q).join(', ')}],` : ''}\n  },\n`
+hs += '} as const satisfies Readonly<Record<string, Decor>>\n'
+writeFileSync(fileURLToPath(new URL('../hooks/decor.ts', import.meta.url)), hs)
+console.log('holidays', hs.length)

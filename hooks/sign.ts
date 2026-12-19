@@ -30,6 +30,19 @@ const BIG: Readonly<Record<string, string>> = {
   Y: '##.####.####.##.###..###...#....#..',
   '!': '.###..###..###...#........###..###.',
   M: '#...###.#############.#.##...##...#',
+  B: '####.##.####.######.##.####.######.',
+  E: '#######...##...####.##...##...#####',
+  F: '#######...##...####.##...##...##...',
+  G: '.###.##.####...##.####.####.##.###.',
+  I: '####..##...##...##...##...##..####.',
+  J: '..###...##...##...##...####.##.###.',
+  K: '##.####.######.###..####.##.####.##',
+  L: '##...##...##...##...##...##...#####',
+  Q: '.###.##.####.####.####.##.###...###',
+  V: '##.####.####.####.##.###..###...#..',
+  W: '#...##...##.#.##.#.######.###...###',
+  X: '##.####.##.###...#...###.##.####.##',
+  Z: '#####...##..##..##..##...##...#####',
   ' ': '',
 }
 const SMALL: Readonly<Record<string, string>> = {
@@ -147,10 +160,13 @@ export const sign = (
 ): string => {
   const number = percent === null ? '--%' : `${Math.round(percent)}%`
   const words =
-    text(number, 42, 1, true, '#ffffff') +
-    (left !== null
-      ? ticking(left, 52)
-      : text(percent === null ? 'WAITING' : 'FRESH WEEK', 53, 1, false, '#ffffff'))
+    text(number, 35, 2, true, '#ffffff') +
+    // Half as large again, about the middle of its top edge.
+    `<g transform="translate(-90 -27) scale(1.5)">${
+      left !== null
+        ? ticking(left, 54)
+        : text(percent === null ? 'WAITING' : 'FRESH WEEK', 55, 1, false, '#ffffff')
+    }</g>`
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" ${FRAME}><style>${SIGN_CSS}</style><path fill="#1b1f3a" opacity=".3" d="M136 39h88v1h1v21h-1v1h-88v-1h-1v-21h1z"/><g opacity=".85">${words}</g></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" ${FRAME}><style>${SIGN_CSS}</style><path fill="#1b1f3a" opacity=".6" d="M116 31h128v1h1v36h-1v1h-128v-1h-1v-36h1z"/>${words}</svg>`
 }

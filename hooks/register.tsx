@@ -1,22 +1,37 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionRateLimit } from 'claude-code'
 
-import type { Debug, Reading, Week } from '../types'
+import type { Debug, Feeling, Flocks, Reading, View, Week } from '../types'
+import { NO_FLOCKS, comes, grow, isFlocks, tally } from './album'
+import { flights, toucanAt } from './flock'
+import { FRAME, TOP } from './frame'
+import { HOLIDAYS, HOLIDAY_NAMES, holidaysAt } from './holiday'
+import type { Today } from './holiday'
+import { forecast, isLastCall } from './pace'
+import { partySign } from './party'
 import {
   MAX_TOUCANS,
   PERCENT_EACH,
+  backdrop,
   isPartyAt,
-  party,
-  scene,
+  partyBackdrop,
+  portrait,
+  toucans,
   toucansFor,
 } from './scene'
-import { partySign } from './party'
 import { countdown, sign } from './sign'
 import { localSeconds } from './sky'
+import { RARITIES, TOUCANS } from './species'
+
+// Nothing here may ever use up any of the weekly limit: no call to a model or
+// an agent, and no word added to what Claude reads. A test holds it to that.
 
 const PANE = 'toucan-sky'
 const TITLE = 'Toucan sky'
 const SHARED = 'week-1'
+const KEPT = 'flocks-1'
+const QUIET = 'quiet-1'
+const CALLED = 'last-call-1'
 const CHECK_MS = 10_000
 // The sky runs on by itself. This sets it right again after the computer slept.
 const REDRAW_MS = 900_000
@@ -28,15 +43,51 @@ const EMPTY: Week = {
   minutesLeft: null,
   tickedAt: 0,
   drawnAt: 0,
+  birds: [],
 }
 const week = atom({ plugin: 'toucan-sky', key: 'week' } as const, EMPTY, {
-  shape: 'week-4',
+  shape: 'week-5',
 })
-const LIVE: Debug = { isOpen: false, minute: null, percent: null, from: 0 }
+const LIVE: Debug = {
+  isOpen: false,
+  minute: null,
+  percent: null,
+  from: 0,
+  holiday: null,
+  isLastCall: false,
+}
 const debug = atom({ plugin: 'toucan-sky', key: 'debug' } as const, LIVE, {
-  shape: 'debug-1',
+  shape: 'debug-2',
+})
+const flocks = atom({ plugin: 'toucan-sky', key: 'flocks' } as const, NO_FLOCKS, {
+  shape: 'flocks-1',
+})
+const VIEW: View = {
+  isAlbum: false,
+  page: 0,
+  species: null,
+  isQuiet: false,
+  clicks: 0,
+  trick: null,
+}
+const view = atom({ plugin: 'toucan-sky', key: 'view' } as const, VIEW, {
+  shape: 'view-1',
+})
+const CALM: Feeling = { mood: 'calm', at: 0 }
+const feeling = atom({ plugin: 'toucan-sky', key: 'feeling' } as const, CALM, {
+  shape: 'feeling-1',
 })
 const LAST_MINUTE = 1435
+/** How long a trick, and what is said about it, stays. */
+const TRICK_MS = 2_500
+const TALK_MS = 12_000
+const CHEER_MS = 4_000
+const FRIGHT_MS = 3_000
+// Tools fail often while Claude works; the flock is not that jumpy.
+const FRIGHT_AGAIN_MS = 60_000
+const SQUAWKS = 5
+const PAGE = 20
+const ACROSS = 4
 const STEP_MS = 60
 
 const isReading = (value: unknown): value is Reading => {
@@ -90,6 +141,22 @@ const show = async ($: EngineInterface, reading: Reading | null) => {
   const minutesLeft =
     resetsAt > now ? Math.ceil((resetsAt - now) / 60_000) : null
 
+  const today = holidaysAt(now)
+  // Every session reads the same list of who came, and adds to it the same way.
+  const stored = await $.store.get(KEPT)
+  const before = isFlocks(stored) ? stored : NO_FLOCKS
+  const grown =
+    resetsAt > now
+      ? grow(before, resetsAt, count, today)
+      : { flocks: before, birds: [] }
+  const birds = birdsFor(grown.birds, count, resetsAt, today)
+  if (grown.flocks !== before) {
+    await $.store.set(KEPT, grown.flocks)
+  }
+  if (JSON.stringify(grown.flocks) !== JSON.stringify(await read($, flocks))) {
+    await update($, flocks, () => grown.flocks)
+  }
+
   const isChange = count !== held.count || isParty !== held.isParty
   const isStale = Math.abs(now - held.drawnAt) >= REDRAW_MS
 
@@ -98,7 +165,8 @@ const show = async ($: EngineInterface, reading: Reading | null) => {
     latest === held.reading &&
     count === held.count &&
     isParty === held.isParty &&
-    minutesLeft === held.minutesLeft
+    minutesLeft === held.minutesLeft &&
+    birds.join() === held.birds.join()
   ) {
     return
   }
@@ -108,6 +176,7 @@ const show = async ($: EngineInterface, reading: Reading | null) => {
     count,
     isParty,
     minutesLeft,
+    birds,
     tickedAt: now,
     drawnAt: isChange || isStale ? now : was.drawnAt,
     // Toucans that came before this session are already on their branches.
@@ -127,7 +196,41 @@ const show = async ($: EngineInterface, reading: Reading | null) => {
     $.ui.toast('100% of the week used. TOUCAN PARTY!')
     void $.ui.open({ id: PANE, title: TITLE })
   }
+  if (grown.flocks !== before && held.reading !== null) {
+    const star = birds
+      .slice(held.count)
+      .map(bird => TOUCANS[bird])
+      .find(one => (one?.rarity ?? 0) >= 3)
+    if (star !== undefined) {
+      $.ui.toast(`${isAn(RARITIES[star.rarity])} toucan came: ${star.name}!`)
+    }
+  }
+  // Said once a week, by whichever session is the first to see it.
+  if (isLastCall(latest, now) && latest !== null) {
+    const ends = Math.round(resetsAt / 3_600_000)
+    const told = await $.store.get(CALLED)
+    if (typeof told !== 'number' || Math.abs(told - ends) > 12) {
+      await $.store.set(CALLED, ends)
+      $.ui.toast(`Last call! ${leftOf(latest.percent)}% of the week is left, for ${countdown(minutesLeft ?? 0).toLowerCase()}`)
+    }
+  }
 }
+
+const isAn = (word = '') => `${/^[aeiou]/.test(word) ? 'An' : 'A'} ${word}`
+const leftOf = (percent: number) => 100 - Math.round(percent)
+
+/** The toucans that came, and who would come next for as many more as are asked for. */
+const birdsFor = (
+  real: readonly number[],
+  count: number,
+  resetsAt: number,
+  today: readonly Today[],
+): readonly number[] => [
+  ...real.slice(0, count),
+  ...Array.from({ length: Math.max(0, count - real.length) }, (_, i) =>
+    comes(Math.round(resetsAt / 3_600_000), real.length + i, today),
+  ),
+]
 
 // What any session on this computer heard last.
 const catchUp = async ($: EngineInterface) => {
@@ -136,58 +239,118 @@ const catchUp = async ($: EngineInterface) => {
 }
 
 // The week as the usage slider has it. Nothing of it is stored or shared.
-const pretend = (now: Week, { percent, from }: Debug): Week =>
-  percent === null
-    ? now
-    : {
-        ...now,
-        reading: {
-          percent,
-          // Without this a week that is over would count as nothing used.
-          resetsAt:
-            now.minutesLeft === null ? null : (now.reading?.resetsAt ?? null),
-          at: now.reading?.at ?? 0,
-        },
-        count: toucansFor(percent),
-        from,
-        isParty: isPartyAt(percent),
-      }
+const pretend = (now: Week, { percent, from }: Debug): Week => {
+  if (percent === null) {
+    return now
+  }
+  const count = toucansFor(percent)
+
+  return {
+    ...now,
+    reading: {
+      percent,
+      // Without this a week that is over would count as nothing used.
+      resetsAt:
+        now.minutesLeft === null ? null : (now.reading?.resetsAt ?? null),
+      at: now.reading?.at ?? 0,
+    },
+    count,
+    from,
+    isParty: isPartyAt(percent),
+    birds: birdsFor(now.birds, count, now.reading?.resetsAt ?? 0, []),
+  }
+}
+
+/** The holidays in the picture: the real ones, or the one the debug buttons ask for. */
+const todayOf = ({ holiday }: Debug, now: number): readonly Today[] =>
+  holiday === null
+    ? holidaysAt(now)
+    : [{ id: holiday, day: holiday === 'hanukkah' ? 8 : 1 }]
+
+// The part of the picture that shows, as `FRAME` has it.
+const VIEW_BOX = (/viewBox="(\S+) (\S+) (\S+) (\S+)"/.exec(FRAME) ?? ['', '4', '-80', '352', '320']).map(Number) as [number, number, number, number, number]
 
 const flockSize = (n: number) => `${n} toucan${n === 1 ? '' : 's'}`
 
-type Picture = { name: string; source: string; alt: string }
+type Picture = { name: string; source: string }
 
 // Kept, since the countdown redraws the panel each minute with the same birds.
-// The one before it is kept too: it stays behind a new one that still loads.
+// The backdrop before it is kept too: it stays behind a new one that still loads.
 let kept: Picture | null = null
 let before: Picture | null = null
-const pictureOf = (
-  { count, from, isParty, drawnAt }: Week,
-  minute: number | null,
-  now: number,
-): Picture => {
-  const name = `${isParty}/${count}/${from}/${drawnAt}/${minute}`
+let birds: Picture | null = null
 
-  if (kept?.name === name) {
-    return kept
-  }
-  // The flock keeps to its plans, and goes on with them, while a slider moves.
-  const seed = localSeconds(drawnAt)
-  const elapsed = Math.max(0, (now - drawnAt) / 1000)
-  before = kept
-  kept = {
-    name,
-    source: isParty
-      ? party(seed, elapsed)
-      : minute === null
-        ? scene(count, from, seed, seed, elapsed)
-        : scene(count, from, minute * 60, seed, elapsed),
-    alt: isParty
-      ? 'TOUCAN PARTY! The whole flock dances in hats under a disco ball, with fireworks, lasers and one giant toucan'
-      : `A pixel-art sky between two trees with ${flockSize(count)}`,
+const backdropOf = (
+  { count, isParty, drawnAt }: Week,
+  minute: number | null,
+  today: readonly Today[],
+  isLast: boolean,
+): Picture => {
+  const name = isParty
+    ? 'party'
+    : JSON.stringify([count, drawnAt, minute, today, isLast])
+
+  if (kept?.name !== name) {
+    before = kept
+    kept = {
+      name,
+      source: isParty
+        ? partyBackdrop()
+        : backdrop({
+            count,
+            seconds: minute === null ? localSeconds(drawnAt) : minute * 60,
+            today,
+            isLastCall: isLast,
+          }),
+    }
   }
 
   return kept
+}
+
+// The flock keeps to its plans, and goes on with them, when it is drawn again.
+const elapsedOf = ({ drawnAt }: Week, now: number) =>
+  Math.max(0, (now - drawnAt) / 1000)
+
+const flockOf = (
+  week: Week,
+  now: number,
+  today: readonly Today[],
+  mood: Feeling['mood'],
+  trick: View['trick'],
+  words: string | null,
+): Picture => {
+  const { isParty, drawnAt, from, count } = week
+  const isOn =
+    trick !== null && trick.bird < count && now - trick.at < TRICK_MS
+  const days = today.map(one => one.id)
+  const name = JSON.stringify([
+    isParty, week.birds, from, drawnAt, days, isParty ? '' : mood,
+    isOn ? trick.number : null, words,
+  ])
+
+  if (birds?.name !== name) {
+    const elapsed = elapsedOf(week, now)
+    birds = {
+      name,
+      source: toucans(
+        {
+          birds: week.birds,
+          // Whoever has landed by now does not come flying in again.
+          firstNew: elapsed > 15 ? count : from,
+          seed: localSeconds(drawnAt),
+          elapsed,
+          isParty,
+          days: isParty ? [] : days,
+          mood,
+          trick: isOn ? trick : null,
+        },
+        words,
+      ),
+    }
+  }
+
+  return birds
 }
 
 const secondsLeftOf = ({ reading, minutesLeft, tickedAt }: Week) =>
@@ -211,12 +374,15 @@ const glanceOf = (now: Week): string => {
     : `${Math.round(used)}% used${now.minutesLeft === null ? '' : `, resets in ${countdown(now.minutesLeft).toLowerCase()}`}. `
 }
 
-const captionOf = ({ reading, count, isParty }: Week): string => {
+const captionOf = ({ reading, count, isParty }: Week, isLast: boolean): string => {
   if (isParty) {
     return '100% of the week used. TOUCAN PARTY!'
   }
   if (reading === null) {
     return 'Waiting for your weekly usage. It comes with the next reply.'
+  }
+  if (isLast) {
+    return `${flockSize(count)} this week · last call! ${leftOf(reading.percent)}% is left to use before the reset`
   }
   if (count >= MAX_TOUCANS) {
     return `${flockSize(count)} this week. The whole flock is here! Party at 100%.`
@@ -225,12 +391,53 @@ const captionOf = ({ reading, count, isParty }: Week): string => {
   return `${flockSize(count)} this week · next one at ${(count + 1) * PERCENT_EACH}% of your weekly limit`
 }
 
+const times = (n: number) =>
+  n === 0 ? 'not in your album yet' : n === 1 ? 'came once' : `came ${n} times`
+
+// A toucan picked in the album: it is shown large, and squawks if it ever came.
+const choose = async ($: EngineInterface, species: number) => {
+  await update($, view, was => ({ ...was, species }))
+  if ((tally(await read($, flocks))[species] ?? 0) > 0) {
+    squawk($, await read($, view), species)
+  }
+}
+
+const hintOf = (day: string | undefined) =>
+  day === undefined
+    ? 'Has not come yet. Every 4% of a week brings a toucan.'
+    : `Has not come yet. It likes ${HOLIDAY_NAMES[day as keyof typeof HOLIDAY_NAMES]} best.`
+
+const squawk = ($: EngineInterface, { isQuiet }: View, number: number) => {
+  if (!isQuiet) {
+    // Where there is nothing to play it on, the trick is enough.
+    void $.audio
+      .play({ asset: `assets/squawk-${(number % SQUAWKS) + 1}.wav` }, { gain: 0.7 })
+      .catch(() => {})
+  }
+}
+
+// What the flock feels for a moment, and goes back from by itself.
+const feel = async ($: EngineInterface, mood: Feeling['mood'], lasts = 0, after: Feeling['mood'] = 'calm') => {
+  const at = await $.clock.now()
+  await update($, feeling, () => ({ mood, at }))
+  if (lasts > 0) {
+    $.clock.after(lasts, () =>
+      update($, feeling, was =>
+        was.at === at && was.mood === mood ? { mood: after, at } : was,
+      ),
+    )
+  }
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'toucans',
       description: 'Show the toucan sky',
     })
+    const isQuiet = (await $.store.get(QUIET)) === true
+    await update($, view, was => ({ ...was, isQuiet }))
+    await update($, feeling, () => CALM)
     await catchUp($)
     $.clock.every(CHECK_MS, () => catchUp($))
     void $.ui.open({ id: PANE, title: TITLE })
@@ -243,7 +450,18 @@ export const register: Register = on => {
 
     const now = await read($, week)
 
-    return { text: glanceOf(now) + captionOf(now) }
+    const at = await $.clock.now()
+
+    // For the person alone: Claude never reads it, so it takes no usage.
+    return {
+      text: [
+        glanceOf(now) + captionOf(now, isLastCall(now.reading, at)),
+        forecast(now.reading, at),
+      ]
+        .filter(one => one !== null)
+        .join('. '),
+      isTextDisplayOnly: true,
+    }
   })
 
   // Claude reports the weekly limit for the whole account, so nothing is
@@ -257,6 +475,89 @@ export const register: Register = on => {
     }
 
     return next(e)
+  })
+
+  // Claude's own work is only watched here: each of these passes on what it got
+  // and answers what it was answered.
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      await feel($, 'work')
+    }
+
+    return next(e)
+  })
+  on('turn.complete', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      if (e.reason === 'answer') {
+        await feel($, 'cheer', CHEER_MS)
+      } else if (e.reason === 'error') {
+        await feel($, 'fright', FRIGHT_MS)
+      } else {
+        await feel($, 'calm')
+      }
+    }
+
+    return next(e)
+  })
+  let frightenedAt = 0
+  on('tool.call', async ($, e, next) => {
+    const result = await next(e)
+
+    if (e.agentId === undefined && 'isError' in result && result.isError === true) {
+      const now = await $.clock.now()
+      if (now - frightenedAt >= FRIGHT_AGAIN_MS && (await read($, feeling)).mood === 'work') {
+        frightenedAt = now
+        await feel($, 'fright', FRIGHT_MS, 'work')
+      }
+    }
+
+    return result
+  })
+
+  // A click on the picture: whoever sits there squawks and does a trick.
+  on('ui.message', { component: 'Pane' }, async ($, e) => {
+    const spot = e.data as { x?: unknown; y?: unknown } | null
+
+    if (typeof spot?.x !== 'number' || typeof spot.y !== 'number') {
+      return {}
+    }
+    const cards = /^cards-(\d+)$/.exec(e.element)
+    if (cards !== null) {
+      const along = Math.min(ACROSS - 1, Math.max(0, Math.floor(spot.x * ACROSS)))
+      await choose($, Number(cards[1]) + along)
+
+      return {}
+    }
+    if (e.element !== 'touch') {
+      return {}
+    }
+    const at = await $.clock.now()
+    const now = pretend(await read($, week), await read($, debug))
+    const [, left, , wide, high] = VIEW_BOX
+    const bird = toucanAt(
+      flights(now.birds.length, localSeconds(now.drawnAt), now.isParty),
+      elapsedOf(now, at),
+      left + spot.x * wide,
+      TOP + spot.y * high,
+    )
+    if (bird === null) {
+      return {}
+    }
+    const seen = await read($, view)
+    const clicks = seen.clicks + 1
+    squawk($, seen, clicks)
+    await update($, view, was => ({
+      ...was,
+      clicks,
+      trick: { bird, number: clicks, at },
+    }))
+    $.clock.after(TALK_MS, () =>
+      update($, view, was =>
+        was.trick?.number === clicks ? { ...was, trick: null } : was,
+      ),
+    )
+
+    return {}
   })
 
   on('ui.message', { component: 'AbovePrompt' }, async ($, e) => {
@@ -304,31 +605,150 @@ export const register: Register = on => {
     const real = await read($, week)
     const tuned = await read($, debug)
     const now = pretend(real, tuned)
-    const caption = captionOf(now)
+    const at = await $.clock.now()
+    const isLast = !now.isParty && (tuned.isLastCall || (tuned.percent === null && isLastCall(now.reading, at)))
+    const caption = captionOf(now, isLast)
+    const outlook = forecast(now.reading, at)
 
     if (e.surface === 'terminal') {
-      const { Text } = $.ui.resolve(e)
+      const { Box, Text } = $.ui.resolve(e)
 
-      return <Text>{glanceOf(now) + caption}</Text>
+      return (
+        <Box flexDirection="column">
+          <Text>{glanceOf(now) + caption}</Text>
+          {outlook !== null && <Text dimColor>{outlook}</Text>}
+        </Box>
+      )
+    }
+
+    const seen = await read($, view)
+    const isWidget = e.props.placement === 'widget'
+
+    if (seen.isAlbum && e.surface === 'desktop' && !isWidget) {
+      const { Box, Button, Client, Svg, Text } = $.ui.resolve(e)
+      const counts = tally(await read($, flocks))
+      const found = counts.filter(n => n > 0).length
+      const pages = Math.ceil(TOUCANS.length / PAGE)
+      const first = seen.page * PAGE
+      const chosen = seen.species === null ? undefined : TOUCANS[seen.species]
+      const isHere = (counts[seen.species ?? -1] ?? 0) > 0
+      const turn = (by: number) =>
+        update($, view, was => ({
+          ...was,
+          page: (was.page + by + pages) % pages,
+          species: null,
+        }))
+
+      return (
+        <Box flexDirection="column" gap={1}>
+          <Box flexDirection="row" justifyContent="space-between" gap={2}>
+            <Text bold>{`Album · ${found} of ${TOUCANS.length} toucans`}</Text>
+            <Button
+              key="sky"
+              label="Back to the sky"
+              onPress={() => update($, view, was => ({ ...was, isAlbum: false, species: null }))}
+            />
+          </Box>
+          {chosen !== undefined && seen.species !== null && (
+            <Box flexDirection="row" gap={2} alignItems="center">
+              <Box width="36%" flexDirection="column">
+                <Svg
+                  source={portrait(seen.species, isHere, isHere)}
+                  alt={isHere ? chosen.name : 'The shadow of a toucan'}
+                />
+              </Box>
+              <Box flexDirection="column" width="60%">
+                <Text bold>{isHere ? chosen.name : '???'}</Text>
+                <Text dimColor>{`${RARITIES[chosen.rarity]} · ${times(counts[seen.species] ?? 0)}`}</Text>
+                <Text>{isHere ? chosen.words : hintOf(chosen.day)}</Text>
+              </Box>
+            </Box>
+          )}
+          {Array.from({ length: PAGE / ACROSS }, (_, row) => {
+            const four = Array.from({ length: ACROSS }, (_, i) => first + row * ACROSS + i)
+
+            return (
+              <Box key={`row-${row}`} flexDirection="column">
+                <Box position="relative" flexDirection="row" justifyContent="space-between">
+                  {four.map(species => (
+                    <Box key={`place-${species}`} width="24%" flexDirection="column">
+                      <Svg
+                        source={portrait(species, (counts[species] ?? 0) > 0)}
+                        alt={(counts[species] ?? 0) > 0 ? (TOUCANS[species]?.name ?? '') : 'The shadow of a toucan'}
+                      />
+                    </Box>
+                  ))}
+                  <Box position="absolute" top={0} bottom={0} left={0} right={0}>
+                    <Client key={`cards-${first + row * ACROSS}`} module="./touch.tsx" width="100%" height="100%" />
+                  </Box>
+                </Box>
+                <Box flexDirection="row" justifyContent="space-between">
+                  {four.map(species => {
+                    const kind = TOUCANS[species] ?? (TOUCANS[0] as (typeof TOUCANS)[number])
+                    const n = counts[species] ?? 0
+
+                    return (
+                      <Box key={`name-${species}`} width="24%" flexDirection="column">
+                        <Button
+                          key={`card-${species}`}
+                          label={n > 0 ? kind.name.replace(/ Toucan$/, '') : '???'}
+                          plain
+                          onPress={() => choose($, species)}
+                        />
+                        <Text dimColor wrap="truncate-end">
+                          {n > 1 ? `${RARITIES[kind.rarity]} ×${n}` : RARITIES[kind.rarity]}
+                        </Text>
+                      </Box>
+                    )
+                  })}
+                </Box>
+              </Box>
+            )
+          })}
+          <Box flexDirection="row" justifyContent="space-between" gap={2}>
+            <Button key="back" label="‹ Page before" onPress={() => turn(-1)} />
+            <Text dimColor>{`Page ${seen.page + 1} of ${pages}`}</Text>
+            <Button key="next" label="Next page ›" onPress={() => turn(1)} />
+          </Box>
+        </Box>
+      )
     }
 
     const { Box, Svg, Text } = $.ui.resolve(e)
-    const picture = pictureOf(now, tuned.minute, await $.clock.now())
+    const today = todayOf(tuned, at)
+    const { mood } = await read($, feeling)
+    const back = backdropOf(now, tuned.minute, today, isLast)
+    const words = isLast ? `LAST CALL! ${leftOf(usedOf(now) ?? 0)}% LEFT` : null
+    const flock = flockOf(now, at, today, mood, seen.trick, words)
     const isLive = tuned.minute === null && tuned.percent === null
     const under = isLive ? null : before
+    const over = { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 } as const
+    const day = now.isParty ? [] : today.map(({ id }) => HOLIDAY_NAMES[id])
+    const alt = now.isParty
+      ? 'TOUCAN PARTY! The whole flock dances in hats under a disco ball, with fireworks, lasers and one giant toucan'
+      : `A pixel-art sky between two trees with ${flockSize(now.count)}${day.length > 0 ? `, dressed up for ${day.join(' and ')}` : ''}`
+    const Client = e.surface === 'desktop' ? $.ui.resolve(e).Client : null
+    const touch = Client !== null && now.count > 0 && (
+      <Box {...over}>
+        <Client key="touch" module="./touch.tsx" width="100%" height="100%" />
+      </Box>
+    )
     // Images, not `isInteractive` frames: an image keeps the 11:10 of `FRAME` at
     // any pane width, where the desktop gives a frame a fixed default size.
     const sky = (
       <Box position="relative" flexDirection="column">
-        {under !== null && <Svg source={under.source} alt={under.alt} />}
+        {under !== null && <Svg source={under.source} alt="" />}
         {under === null ? (
-          <Svg source={picture.source} alt={picture.alt} />
+          <Svg source={back.source} alt={alt} />
         ) : (
-          <Box position="absolute" top={0} bottom={0} left={0} right={0}>
-            <Svg source={picture.source} alt={picture.alt} />
+          <Box {...over}>
+            <Svg source={back.source} alt={alt} />
           </Box>
         )}
-        <Box position="absolute" top={0} bottom={0} left={0} right={0}>
+        <Box {...over}>
+          <Svg source={flock.source} alt={flockSize(now.count)} />
+        </Box>
+        <Box {...over}>
           <Svg
             source={
               now.isParty
@@ -338,29 +758,59 @@ export const register: Register = on => {
             alt={glanceOf(now) || 'Waiting for your weekly usage'}
           />
         </Box>
+        {touch}
       </Box>
     )
 
-    if (e.props.placement === 'widget') {
+    if (isWidget) {
       return <Box flexDirection="column">{sky}</Box>
     }
+    const clicked = TOUCANS[now.birds[seen.trick?.bird ?? -1] ?? -1]
+    const lines = (
+      <Box flexDirection="column">
+        {clicked === undefined || at - (seen.trick?.at ?? 0) >= TALK_MS ? (
+          <Text>{caption}</Text>
+        ) : (
+          <Text>
+            <Text bold>{clicked.name}</Text>
+            {` · ${RARITIES[clicked.rarity]} · ${times(tally(await read($, flocks))[TOUCANS.indexOf(clicked)] ?? 0)} · "${clicked.words}"`}
+          </Text>
+        )}
+        {outlook !== null && <Text dimColor>{outlook}</Text>}
+      </Box>
+    )
     // Only the desktop app has the `Client` that the sliders are made of.
     if (e.surface !== 'desktop') {
       return (
         <Box flexDirection="column" gap={1}>
           {sky}
-          <Text dimColor>{caption}</Text>
+          {lines}
         </Box>
       )
     }
 
     const { Button } = $.ui.resolve(e)
+    const found = tally(await read($, flocks)).filter(n => n > 0).length
 
     return (
       <Box flexDirection="column" gap={1}>
         {sky}
-        <Box flexDirection="row" justifyContent="space-between" gap={2}>
-          <Text dimColor>{caption}</Text>
+        {lines}
+        <Box flexDirection="row" gap={1} flexWrap="wrap">
+          <Button
+            key="album"
+            label={`Album ${found}/${TOUCANS.length}`}
+            onPress={() => update($, view, was => ({ ...was, isAlbum: true, species: null, trick: null }))}
+          />
+          <Button
+            key="sound"
+            label={seen.isQuiet ? 'Sound off' : 'Sound on'}
+            dimColor
+            onPress={async () => {
+              const { isQuiet } = await update($, view, was => ({ ...was, isQuiet: !was.isQuiet }))
+              await $.store.set(QUIET, isQuiet)
+            }}
+          />
           <Button
             key="debug"
             label={tuned.isOpen ? 'Close debug' : 'Debug'}
@@ -386,7 +836,11 @@ export const register: Register = on => {
 
     const now = pretend(await read($, week), tuned)
     const { Box, Button, Client } = $.ui.resolve(e)
-    const isLive = tuned.minute === null && tuned.percent === null
+    const isLive =
+      tuned.minute === null &&
+      tuned.percent === null &&
+      tuned.holiday === null &&
+      !tuned.isLastCall
     const clock = Math.floor(localSeconds(await $.clock.now()) / 60)
 
     return (
@@ -419,6 +873,29 @@ export const register: Register = on => {
             isLive: tuned.percent === null,
           }}
         />
+        <Box flexDirection="row" flexWrap="wrap" gap={1}>
+          {HOLIDAYS.map(id => (
+            <Button
+              key={id}
+              label={`${tuned.holiday === id ? '● ' : ''}${HOLIDAY_NAMES[id]}`}
+              dimColor={tuned.holiday !== id}
+              onPress={() =>
+                update($, debug, was => ({
+                  ...was,
+                  holiday: was.holiday === id ? null : id,
+                }))
+              }
+            />
+          ))}
+          <Button
+            key="last-call"
+            label={`${tuned.isLastCall ? '● ' : ''}Last call`}
+            dimColor={!tuned.isLastCall}
+            onPress={() =>
+              update($, debug, was => ({ ...was, isLastCall: !was.isLastCall }))
+            }
+          />
+        </Box>
         <Box flexDirection="row" justifyContent="flex-end" gap={1}>
           {!isLive && (
             <Button

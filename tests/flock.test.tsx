@@ -2,8 +2,13 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { MAX_TOUCANS, party, scene, toucansFor } from '../hooks/scene'
-import { PERCHES, flock, plan, roomOf } from '../hooks/flock'
+import { MAX_TOUCANS, backdrop, partyBackdrop, portrait, toucans, toucansFor } from '../hooks/scene'
+import { PERCHES, TRICKS, flights, flock, plan, roomOf, toucanAt, whereIs } from '../hooks/flock'
+import type { Flock } from '../hooks/flock'
+import { NO_FLOCKS, comes, grow, isFlocks, tally } from '../hooks/album'
+import { HOLIDAYS, holidaysAt } from '../hooks/holiday'
+import { forecast, isLastCall } from '../hooks/pace'
+import { TOUCANS } from '../hooks/species'
 import { partySign } from '../hooks/party'
 import { countdown, sign } from '../hooks/sign'
 import { FRAME } from '../hooks/frame'
@@ -26,11 +31,25 @@ const PANE = {
   },
 } as const
 
+/** A flock of toucans `0`, `1`, and so on, all of them landed. */
+const look = (count: number, more: Partial<Flock> = {}): Flock => ({
+  birds: Array.from({ length: count }, (_, i) => i),
+  firstNew: count,
+  seed: 43_200,
+  elapsed: 0,
+  isParty: false,
+  days: [],
+  mood: 'calm',
+  trick: null,
+  ...more,
+})
+
 const world = (
   on: On,
   shared?: unknown,
   hasStore = true,
   onToast: () => void = () => {},
+  onSound: (clip: string) => void = () => {},
 ) => {
   const clock = mock.clock(on, { now: NOW })
   if (hasStore) {
@@ -45,6 +64,13 @@ const world = (
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('audio.play', (_, e) => {
+    onSound(JSON.stringify(e))
+
+    return { value: undefined }
+  })
 
   return clock
 }
@@ -96,7 +122,8 @@ test('a new session opens with the flock the others have', async ($, on) => {
 test('use in another session shows here, and a new week empties the sky', async ($, on) => {
   // Stands for the store every session shares, written by another of them.
   let shared: unknown = reading(40, NOW, SOON)
-  on('store.get', () => ({ value: shared }))
+  on('store.get', (_, e) => ({ value: e.key === 'week-1' ? shared : undefined }))
+  on('store.set', () => ({ value: undefined }))
   const clock = world(on, undefined, false)
   await start($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -143,9 +170,9 @@ test('a minute passing changes the sign and leaves the birds alone', async ($, o
   await clock.advance(90_000)
   const after = JSON.stringify(await ui.drawn())
 
-  const birds = JSON.stringify(scene(10, 10, localSeconds(NOW)))
-  expect(before.includes(birds)).toBe(true)
-  expect(after.includes(birds)).toBe(true)
+  const flockIn = (drawn: string) => /--e:-0\.0s.*?<\/svg>/.exec(drawn)?.[0]
+  expect(flockIn(before)).toBeDefined()
+  expect(flockIn(after)).toBe(flockIn(before))
   expect(after === before).toBe(false)
   await ui.unmount()
 })
@@ -268,8 +295,9 @@ test('no toucan sits on top of another, nor out of the picture', () => {
 })
 
 test('another moment gives the flock other things to do', () => {
-  expect(flock(6, 6, 100, false).body).toBe(flock(6, 6, 100, false).body)
-  expect(flock(6, 6, 100, false).body === flock(6, 6, 1000, false).body).toBe(false)
+  const at = (seed: number) => toucans(look(6, { seed }))
+  expect(at(100)).toBe(at(100))
+  expect(at(100) === at(1000)).toBe(false)
 })
 
 test('the scene and the sign over it are both 11 wide to 10 high', () => {
@@ -277,7 +305,7 @@ test('the scene and the sign over it are both 11 wide to 10 high', () => {
   const [, w, h] = /viewBox="\S+ \S+ (\d+) (\d+)"/.exec(FRAME) ?? []
   expect(Number(width) / Number(height)).toBe(1.1)
   expect(Number(w) / Number(h)).toBe(1.1)
-  for (const picture of [scene(3, 3, 0), party(0), sign(4, 1000), partySign(100, 1000)]) {
+  for (const picture of [backdrop({ count: 3, seconds: 0, today: [], isLastCall: false }), partyBackdrop(), toucans(look(3)), sign(4, 1000), partySign(100, 1000)]) {
     expect(picture.includes(FRAME)).toBe(true)
   }
 })
@@ -303,14 +331,30 @@ test('the party goes on where it was when its sign is drawn again', () => {
 })
 
 test('every picture fits the size a surface draws', () => {
-  const pictures = [0, 9000, 33_333].map(party)
-  for (let n = 0; n <= MAX_TOUCANS; n++) {
-    pictures.push(scene(n, 0, 70_000), scene(n, n, n * 977))
+  const pictures: string[] = [partyBackdrop()]
+  const twoDays = [{ id: 'hanukkah', day: 8 }, { id: 'christmas', day: 1 }] as const
+  for (let week = 0; week < 40; week++) {
+    const birds = Array.from({ length: MAX_TOUCANS }, (_, i) => comes(week * 168, i, []))
+    const mood = week % 2 === 0 ? 'calm' : 'cheer'
+    pictures.push(
+      toucans(look(0, { birds, isParty: true, seed: week * 991 })),
+      toucans(
+        look(0, { birds, seed: week * 991, mood, days: ['purim', 'christmas'], trick: { bird: 3, number: week } }),
+        'LAST CALL! 100% LEFT',
+      ),
+    )
   }
+  pictures.push(toucans(look(0, { birds: Array.from({ length: MAX_TOUCANS }, (_, i) => 76 + i) })))
+  for (const id of HOLIDAYS) {
+    pictures.push(backdrop({ count: MAX_TOUCANS, seconds: 70_000, today: [{ id, day: 8 }], isLastCall: true }))
+  }
+  pictures.push(backdrop({ count: MAX_TOUCANS, seconds: 70_000, today: twoDays, isLastCall: true }))
+  TOUCANS.forEach((_, i) => pictures.push(portrait(i, true), portrait(i, false), portrait(i, true, true)))
   pictures.push(partySign(100, 6 * 86_400 + 12_345), partySign(100, null))
   for (const picture of pictures) {
     // An image is drawn from this very text; the limit is 131,072 characters.
     expect(picture.length < 130_000).toBe(true)
+    expect(/NaN|undefined|\[object/.test(picture)).toBe(false)
   }
 })
 
@@ -334,16 +378,18 @@ test('the picture follows a slider while it is still held, and closing undoes it
   await measure($, 13.5)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  // The newest picture is the last but one: the sign is over it.
-  const source = async () => String((await ui.findAll({ type: 'Svg' })).at(-2)?.props.source)
+  // The sign is over the flock, and the flock over the sky.
+  const source = async () => String((await ui.findAll({ type: 'Svg' })).at(-3)?.props.source)
+  const birds = async () => String((await ui.findAll({ type: 'Svg' })).at(-2)?.props.source)
   const caption = async () => (await ui.findAll({ type: 'Text' })).map(one => one.text).join('|')
   const live = await source()
   expect(await band.find({ type: 'Client' })).toBeUndefined()
 
   await ui.press({ key: 'debug' })
   expect((await band.findAll({ type: 'Client' })).length).toBe(2)
-  // In the panel itself nothing would be drawn while the mouse is down.
-  expect(await ui.find({ type: 'Client' })).toBeUndefined()
+  // In the panel itself nothing would be drawn while the mouse is down: there is
+  // only what hears the clicks.
+  expect((await ui.findAll({ type: 'Client' })).length).toBe(1)
   expect(await source()).toBe(live)
   await band.resize({ in: 'usage', columns: 101, rows: 2 })
   await band.resize({ in: 'time', columns: 101, rows: 2 })
@@ -365,7 +411,7 @@ test('the picture follows a slider while it is still held, and closing undoes it
   expect(seen.size).toBe(4)
   // The one before stays behind the new one, so nothing blinks.
   const pictures = await ui.findAll({ type: 'Svg' })
-  expect(pictures.length).toBe(3)
+  expect(pictures.length).toBe(4)
   expect(seen.has(String(pictures[0]?.props.source))).toBe(true)
 
   await slide({ in: 'usage', type: 'move', button: 'left', x: 140, y: 5 })
@@ -378,14 +424,14 @@ test('the picture follows a slider while it is still held, and closing undoes it
   // The party is the same at any hour; every other sky follows the time slider.
   await slide({ in: 'usage', type: 'down', button: 'left', x: 50, y: 1 })
   await slide({ in: 'usage', type: 'up', button: 'left', x: 50, y: 1 })
-  const before = await source()
+  const before = await birds()
   await slide({ in: 'time', type: 'down', button: 'left', x: 0, y: 1 })
   await slide({ in: 'time', type: 'up', button: 'left', x: 0, y: 1 })
   expect((await source()).includes('--now:-0s')).toBe(true)
   // The time moves the sky; the flock keeps to its plans, and none flies in again.
   const plans = (picture: string) => picture.match(/@keyframes m\d+\{.*?\}\}/g)?.join('')
-  expect(plans(await source())).toBe(plans(before))
-  expect((await source()).includes('class="early"')).toBe(false)
+  expect(plans(await birds())).toBe(plans(before))
+  expect((await birds()).includes('class="early"')).toBe(false)
 
   // A reading from Claude does not take the sliders away from the person.
   await measure($, 17)
@@ -394,7 +440,7 @@ test('the picture follows a slider while it is still held, and closing undoes it
   await ui.press({ key: 'debug' })
   expect(await band.find({ type: 'Client' })).toBeUndefined()
   expect(await caption()).toMatch(/4 toucans this week/)
-  expect((await ui.findAll({ type: 'Svg' })).length).toBe(2)
+  expect((await ui.findAll({ type: 'Svg' })).length).toBe(3)
   await band.unmount()
   await ui.unmount()
 })
@@ -416,4 +462,284 @@ test('the arrow keys move a slider by one step, and live brings it back', async 
   expect(await band.find({ key: 'live' })).toBeUndefined()
   await band.unmount()
   await ui.unmount()
+})
+
+test('there are a hundred toucans, and no two are alike', () => {
+  expect(TOUCANS.length).toBe(100)
+  expect(new Set(TOUCANS.map(one => one.name)).size).toBe(100)
+  expect(new Set(TOUCANS.map(one => one.colors + one.gear.join() + (one.pattern ?? ''))).size).toBe(100)
+  expect(HOLIDAYS.every(id => TOUCANS.some(one => one.day === id))).toBe(true)
+})
+
+test('each toucan is counted once, whoever sees it first and however often', () => {
+  const ends = NOW + 2 * DAY
+  const first = grow(NO_FLOCKS, ends, 5, [])
+  expect(first.birds.length).toBe(5)
+  // The same reading again, or a smaller one, adds nothing.
+  expect(grow(first.flocks, ends, 5, []).flocks).toBe(first.flocks)
+  expect(grow(first.flocks, ends, 2, []).flocks).toBe(first.flocks)
+  // Claude may move the end of the week a little.
+  const more = grow(first.flocks, ends + 5 * 3_600_000, 9, [])
+  expect(more.flocks.weeks.length).toBe(1)
+  expect(more.birds.slice(0, 5)).toEqual([...first.birds])
+  // Another session that saw nothing of it comes to the same toucans.
+  expect([...grow(NO_FLOCKS, ends, 9, []).birds]).toEqual([...more.birds])
+  // A new week adds to the album and takes nothing from it.
+  const next = grow(more.flocks, ends + 7 * DAY, 24, [])
+  expect(next.flocks.weeks.length).toBe(2)
+  expect(tally(next.flocks).reduce((sum, n) => sum + n, 0)).toBe(33)
+  expect(isFlocks(JSON.parse(JSON.stringify(next.flocks)))).toBe(true)
+  for (const broken of [null, {}, { weeks: [{ ends: 1, birds: [100] }] }, { weeks: 3 }]) {
+    expect(isFlocks(broken)).toBe(false)
+  }
+})
+
+test('rare toucans are rare, the same one can come again, and a holiday brings its own', () => {
+  const counts = [0, 0, 0, 0, 0]
+  let guests = 0
+  let twice = 0
+  for (let week = 0; week < 400; week++) {
+    const birds = Array.from({ length: 24 }, (_, i) => comes(week * 168, i, []))
+    twice += new Set(birds).size < 24 ? 1 : 0
+    for (const bird of birds) {
+      const rarity = TOUCANS[bird]?.rarity ?? 0
+      counts[rarity] = (counts[rarity] ?? 0) + 1
+    }
+    for (let i = 0; i < 24; i++) {
+      guests += TOUCANS[comes(week * 168, i, [{ id: 'purim', day: 1 }])]?.day === 'purim' ? 1 : 0
+    }
+  }
+  counts.slice(1).forEach((n, i) => expect(n < (counts[i] ?? 0)).toBe(true))
+  expect((counts[4] ?? 0) > 0).toBe(true)
+  expect(twice > 200).toBe(true)
+  expect(guests / 9600 > 0.17 && guests / 9600 < 0.24).toBe(true)
+})
+
+test('holidays come on their days', () => {
+  const on = (date: string, hour = 12) => {
+    const [y, m, d] = date.split('-').map(Number) as [number, number, number]
+
+    return holidaysAt(new Date(y, m - 1, d, hour).getTime())
+      .filter(({ day }) => day >= 1)
+      .map(({ id, day }) => `${id} ${day}`)
+  }
+  expect(on('2026-09-12')).toEqual(['rosh-hashanah 1'])
+  // It begins the evening before.
+  expect(on('2026-12-04', 12)).toEqual([])
+  expect(on('2026-12-04', 19)).toEqual(['hanukkah 1'])
+  expect(on('2026-12-12')).toEqual(['hanukkah 8'])
+  expect(on('2027-03-23')).toEqual(['purim 1'])
+  expect(on('2027-04-22')).toEqual(['passover 1'])
+  expect(on('2027-05-12')).toEqual(['yom-haatzmaut 1'])
+  expect(on('2027-05-25')).toEqual(['lag-baomer 1'])
+  expect(on('2027-06-11')).toEqual(['shavuot 1'])
+  expect(on('2026-12-25')).toEqual(['christmas 1'])
+  expect(on('2026-10-31')).toEqual(['halloween 1'])
+  expect(on('2026-11-26')).toEqual(['thanksgiving 1'])
+  expect(on('2027-03-17')).toEqual(['st-patricks 1'])
+  expect(on('2027-07-04')).toEqual(['july-4 1'])
+  expect(on('2024-12-25', 19)).toEqual(['hanukkah 1', 'christmas 1'])
+  expect(on('2027-01-20')).toEqual([])
+})
+
+test('the forecast says where the week is going', () => {
+  const at = (percent: number, gone: number) =>
+    forecast({ percent, resetsAt: NOW + (7 - gone) * DAY, at: NOW }, NOW)
+  expect(at(36, 3.5)).toBe('At this pace you finish the week at 72%')
+  expect(at(60, 3)).toMatch(/^At this pace you run out (on \w+day|tomorrow|today) around \d+:00$/)
+  // Too early to say, over, or used up.
+  expect(at(3, 0.1)).toMatch(/comes once/)
+  expect(at(100, 3)).toBe(null)
+  expect(forecast(null, NOW)).toBe(null)
+  expect(forecast({ percent: 40, resetsAt: NOW - 1, at: NOW }, NOW)).toBe(null)
+})
+
+test('last call is the last day, with something left', () => {
+  const at = (percent: number, left: number) => isLastCall({ percent, resetsAt: NOW + left, at: NOW }, NOW)
+  expect([at(60, DAY), at(60, DAY + 1), at(60, -1), at(100, DAY / 2)]).toEqual([true, false, false, false])
+})
+
+test('last call is said once, on the sign and in the caption', async ($, on) => {
+  let toasts = 0
+  const clock = world(on, reading(60, NOW, DAY / 2), true, () => {
+    toasts++
+  })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /last call! 40% is left/ })).toBeDefined()
+  expect(JSON.stringify(await ui.drawn()).includes('class=\\"tow\\"')).toBe(true)
+  await clock.advance(120_000)
+  await start($)
+  expect(toasts).toBe(1)
+  await ui.unmount()
+})
+
+test('a click finds the toucan that is there, wherever it flew', () => {
+  const all = flights(12, 43_200, false)
+  for (let elapsed = 0; elapsed < 200; elapsed += 3.7) {
+    const spots = all.map(one => ({ index: one.index, ...whereIs(one, elapsed) }))
+    for (const { index, x, y, isLeft } of spots) {
+      const [mx, my] = [x + (isLeft ? -5 : 5), y - 17]
+      const isAlone = spots.every(one => one.index === index || Math.hypot(one.x - x, one.y - y) > 60)
+      if (isAlone) {
+        expect(toucanAt(all, elapsed, mx, my)).toBe(index)
+      }
+    }
+  }
+  expect(toucanAt(all, 0, 180, -70)).toBe(null)
+})
+
+test('a clicked toucan squawks, does a trick once and says who it is', async ($, on) => {
+  const sounds: string[] = []
+  const clock = world(on, reading(40), true, undefined, clip => {
+    sounds.push(clip)
+  })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.resize({ in: 'touch', columns: 110, rows: 50 })
+  const [one] = flights(10, localSeconds(NOW), false)
+  const { x, y, isLeft } = whereIs(one as NonNullable<typeof one>, 0)
+  const click = (px: number, py: number) =>
+    ui.pointer({
+      in: 'touch', type: 'down', button: 'left',
+      x: Math.floor(((px - 4) / 352) * 110), y: Math.floor(((py + 80) / 320) * 50),
+    })
+  const tricks = async () => (JSON.stringify(await ui.drawn()).match(/class=\\"k /g) ?? []).length
+
+  await click(180, -70)
+  expect([sounds.length, await tricks()]).toEqual([0, 0])
+  await click(x + (isLeft ? -5 : 5), y - 17)
+  expect([sounds.length, await tricks()]).toEqual([1, 1])
+  expect(sounds[0]).toMatch(/assets\/squawk-[1-5]\.wav/)
+  expect(await ui.find({ type: 'Text', text: /Toucan · (common|uncommon|rare|epic|legendary) · came/ })).toBeDefined()
+
+  // Quiet: the trick alone.
+  await ui.press({ key: 'sound' })
+  await click(x + (isLeft ? -5 : 5), y - 17)
+  expect([sounds.length, await tricks()]).toEqual([1, 1])
+  // Later it is the picture without the trick, and the caption is back.
+  await clock.advance(70_000)
+  expect(await tricks()).toBe(0)
+  expect(await ui.find({ type: 'Text', text: /^10 toucans/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the album holds who came, page by page, and the rest as shadows', async ($, on) => {
+  let sounds = 0
+  world(on, reading(40), true, undefined, () => {
+    sounds++
+  })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const found = new Set(grow(NO_FLOCKS, NOW + 2 * DAY, 10, holidaysAt(NOW)).birds)
+  expect((await ui.find({ key: 'album' }))?.text).toMatch(new RegExp(`Album ${found.size}/100`))
+  await ui.press({ key: 'album' })
+  let shown = 0
+  for (let page = 0; page < 5; page++) {
+    expect((await ui.findAll({ type: 'Svg' })).length).toBe(20)
+    const names = (await ui.findAll({ type: 'Button' })).map(one => one.text)
+    shown += 20 - names.filter(text => /^\W*\?\?\?/.test(text ?? '')).length
+    await ui.press({ key: 'next' })
+  }
+  expect(shown).toBe(found.size)
+  // After the last page comes the first again.
+  expect(await ui.find({ type: 'Text', text: /Page 1 of 5/ })).toBeDefined()
+
+  const mine = [...found][0] as number
+  for (let page = 0; page < Math.floor(mine / 20); page++) {
+    await ui.press({ key: 'next' })
+  }
+  await ui.press({ key: `card-${mine}` })
+  expect(await ui.find({ type: 'Text', text: TOUCANS[mine]?.words })).toBeDefined()
+  expect(sounds).toBe(1)
+  // A press on a picture does what one on its name does.
+  const row = `cards-${mine - (mine % 4)}`
+  await ui.resize({ in: row, columns: 100, rows: 10 })
+  await ui.pointer({ in: row, type: 'down', button: 'left', x: (mine % 4) * 25 + 12, y: 4 })
+  expect(sounds).toBe(2)
+  await ui.press({ key: 'sky' })
+  expect(await ui.find({ type: 'Text', text: /^10 toucans/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the flock works, cheers and takes fright with Claude, and changes nothing for it', async ($, on) => {
+  const clock = world(on, reading(40))
+  const heard: string[] = []
+  on('tool.call', (_, e) => {
+    heard.push(JSON.stringify(e))
+
+    return { result: { stdout: '' }, text: 'no such file', isError: true } as never
+  })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const has = async (act: string) => JSON.stringify(await ui.drawn()).split(`href=\\"#${act}\\"`).length - 1
+  const calm = await has('laptop')
+
+  const started = await $.turn.start({ text: 'hi', turnId: 't1' })
+  expect(started).toEqual({ turnId: 't1' })
+  expect((await has('laptop')) > calm).toBe(true)
+
+  const failed = await $.tool.call({ tool: 'Bash', command: 'ls nowhere' } as never)
+  expect(JSON.stringify(failed)).toMatch(/no such file/)
+  expect(heard.length).toBe(1)
+  expect((await has('fright')) > 0).toBe(true)
+  await clock.advance(4_000)
+  expect(await has('fright')).toBe(0)
+  expect((await has('laptop')) > calm).toBe(true)
+  // It is not that jumpy.
+  await $.tool.call({ tool: 'Bash', command: 'ls nowhere' } as never)
+  expect(await has('fright')).toBe(0)
+
+  // A subagent's turn is not this one's.
+  await $.turn.complete({ turnId: 'a', agentId: 'a1', answer: '', durationMs: 1, isAborted: false, reason: 'answer' })
+  expect(await has('cheer')).toBe(0)
+  const done = await $.turn.complete({ turnId: 't1', answer: 'hello', durationMs: 1, isAborted: false, reason: 'answer' })
+  expect(done.text).toBe('hello')
+  expect((await has('cheer')) > 0).toBe(true)
+  await clock.advance(5_000)
+  expect(await has('cheer')).toBe(0)
+  expect(await has('laptop')).toBe(calm)
+  await ui.unmount()
+})
+
+// tests/no-usage.mjs holds the whole source to this; here it is for what runs.
+test('nothing uses up any of the week', async ($, on) => {
+  // Nothing beneath answers a call to Claude here, so one would be reported as an
+  // error and fail what follows.
+  world(on, reading(40))
+  await start($)
+  const said = await $.command.run({ command: 'toucans', args: '' } as never)
+  expect(said.isTextDisplayOnly).toBe(true)
+  expect(said.context).toBeUndefined()
+  expect(said.text).toMatch(/40% used.*10 toucans.*At this pace/)
+  await $.turn.start({ text: 'hi', turnId: 't1' })
+  await measure($, 60)
+})
+
+test('each holiday and last call can be looked at on any day', async ($, on) => {
+  world(on, reading(40))
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'debug' })
+  const seen = new Set<string>()
+  for (const id of HOLIDAYS) {
+    await band.press({ key: id })
+    seen.add(String((await ui.findAll({ type: 'Svg' })).at(-3)?.props.source))
+  }
+  expect(seen.size).toBe(HOLIDAYS.length)
+  await band.press({ key: 'last-call' })
+  expect(await ui.find({ type: 'Text', text: /last call/ })).toBeDefined()
+  await band.press({ key: 'live' })
+  expect(await ui.find({ type: 'Text', text: /last call/ })).toBeUndefined()
+  await band.unmount()
+  await ui.unmount()
+})
+
+test('every trick moves, and stands still for those who want no motion', () => {
+  TRICKS.forEach((trick, number) => {
+    const { body } = flock(look(4, { trick: { bird: 2, number } }))
+    expect(body.split(`class="k ${trick}"`).length).toBe(2)
+  })
+  expect(toucans(look(4)).includes('prefers-reduced-motion')).toBe(true)
 })
