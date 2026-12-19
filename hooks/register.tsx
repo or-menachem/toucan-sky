@@ -78,9 +78,8 @@ const feeling = atom({ plugin: 'toucan-sky', key: 'feeling' } as const, CALM, {
   shape: 'feeling-1',
 })
 const LAST_MINUTE = 1435
-/** How long a trick, and what is said about it, stays. */
+/** How long a trick stays in the picture. */
 const TRICK_MS = 2_500
-const TALK_MS = 12_000
 const CHEER_MS = 4_000
 const FRIGHT_MS = 3_000
 // Tools fail often while Claude works; the flock is not that jumpy.
@@ -551,7 +550,7 @@ export const register: Register = on => {
       clicks,
       trick: { bird, number: clicks, at },
     }))
-    $.clock.after(TALK_MS, () =>
+    $.clock.after(TRICK_MS, () =>
       update($, view, was =>
         was.trick?.number === clicks ? { ...was, trick: null } : was,
       ),
@@ -765,17 +764,9 @@ export const register: Register = on => {
     if (isWidget) {
       return <Box flexDirection="column">{sky}</Box>
     }
-    const clicked = TOUCANS[now.birds[seen.trick?.bird ?? -1] ?? -1]
     const lines = (
       <Box flexDirection="column">
-        {clicked === undefined || at - (seen.trick?.at ?? 0) >= TALK_MS ? (
-          <Text>{caption}</Text>
-        ) : (
-          <Text>
-            <Text bold>{clicked.name}</Text>
-            {` · ${RARITIES[clicked.rarity]} · ${times(tally(await read($, flocks))[TOUCANS.indexOf(clicked)] ?? 0)} · "${clicked.words}"`}
-          </Text>
-        )}
+        <Text>{caption}</Text>
         {outlook !== null && <Text dimColor>{outlook}</Text>}
       </Box>
     )

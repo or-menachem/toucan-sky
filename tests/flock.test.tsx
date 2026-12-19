@@ -589,7 +589,7 @@ test('a click finds the toucan that is there, wherever it flew', () => {
   expect(toucanAt(all, 0, 180, -70)).toBe(null)
 })
 
-test('a clicked toucan squawks, does a trick once and says who it is', async ($, on) => {
+test('a clicked toucan squawks and does a trick once, with no words', async ($, on) => {
   const sounds: string[] = []
   const clock = world(on, reading(40), true, undefined, clip => {
     sounds.push(clip)
@@ -610,19 +610,22 @@ test('a clicked toucan squawks, does a trick once and says who it is', async ($,
     })
   const tricks = async () => (JSON.stringify(await ui.drawn()).match(/class=\\"k /g) ?? []).length
 
+  const words = async () => JSON.stringify((await ui.findAll({ type: 'Text' })).map(one => one.text))
+  const before = await words()
+
   await click(180, -70)
   expect([sounds.length, await tricks()]).toEqual([0, 0])
   await click(x + (isLeft ? -5 : 5), y - 17)
   expect([sounds.length, await tricks()]).toEqual([1, 1])
   expect(sounds[0]).toMatch(/assets\/squawk-[1-5]\.wav/)
-  expect(await ui.find({ type: 'Text', text: /Toucan · (common|uncommon|rare|epic|legendary) · came/ })).toBeDefined()
+  expect(await words()).toBe(before)
 
   // Quiet: the trick alone.
   await ui.press({ key: 'sound' })
   await click(x + (isLeft ? -5 : 5), y - 17)
   expect([sounds.length, await tricks()]).toEqual([1, 1])
-  // Later it is the picture without the trick, and the caption is back.
-  await clock.advance(70_000)
+  // Later it is the picture without the trick.
+  await clock.advance(5_000)
   expect(await tricks()).toBe(0)
   expect(await ui.find({ type: 'Text', text: /^10 toucans/ })).toBeDefined()
   await ui.unmount()

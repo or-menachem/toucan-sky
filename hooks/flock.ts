@@ -1,7 +1,6 @@
 import * as art from './art'
 import { dice, pick } from './dice'
 import type { Holiday } from './holiday'
-import { letters } from './sign'
 import { GEAR, PATTERNS, TOUCANS } from './species'
 
 type Point = readonly [x: number, y: number]
@@ -194,13 +193,10 @@ export const FLOCK_CSS = `
 @keyframes kspin{0%,25%,50%,75%,to{transform:scaleX(1)}12%,37%,62%,87%{transform:scaleX(-1)}}
 @keyframes kwobble{15%,55%{transform:rotate(22deg)}35%,75%{transform:rotate(-22deg)}90%,to{transform:none}}
 @keyframes kpuff{25%,60%{transform:translateY(-8px) scale(1.65)}75%{transform:scale(.85)}to{transform:none}}
-@keyframes kloop{25%{transform:translate(20px,-14px) rotate(-90deg)}50%{transform:translate(0,-34px) rotate(-180deg)}75%{transform:translate(-20px,-14px) rotate(-270deg)}to{transform:rotate(-360deg)}}
-.say{animation:say 1.7s step-end both}
-@keyframes say{0%{opacity:1}to{opacity:0}}`
+@keyframes kloop{25%{transform:translate(20px,-14px) rotate(-90deg)}50%{transform:translate(0,-34px) rotate(-180deg)}75%{transform:translate(-20px,-14px) rotate(-270deg)}to{transform:rotate(-360deg)}}`
 
 /** What a toucan can do when it is clicked. */
 export const TRICKS = ['flip', 'jump', 'spin', 'wobble', 'puffup', 'loop'] as const
-const SHOUTS = ['SQUAWK!', 'RAWK!', 'HEY!', 'BOOP!', 'AGAIN!', 'TOUCAN!'] as const
 export type Trick = { bird: number; number: number }
 export type Mood = 'calm' | 'work' | 'cheer' | 'fright'
 
@@ -380,17 +376,6 @@ export type Flock = {
   trick: Trick | null
 }
 
-// What one says when it is clicked, over its head and inside the picture.
-const shout = (flight: Flight, { elapsed, trick }: Flock): string => {
-  const words = SHOUTS[(trick?.number ?? 0) % SHOUTS.length] as string
-  const { x, y } = whereIs(flight, elapsed)
-  const wide = words.length * 6 + 7
-  const left = Math.round(Math.min(350 - wide, Math.max(10, x - wide / 2)))
-  const top = Math.round(Math.max(-74, y - 58))
-
-  return `<g class="say" stroke="none"><path fill="#14141f" d="M${left - 1} ${top}h1v-1h${wide}v1h1v13h-1v1h-${wide}v-1h-1z"/><path fill="#ffffff" d="M${left} ${top}h${wide}v13h-${wide}z"/><path fill="#c9283a" d="${letters(words, top + 3, 1, true, left + 4)}"/></g>`
-}
-
 /** The flock, its keyframes, and the drawings it points at. */
 export const flock = (look: Flock): { css: string; body: string; defs: string } => {
   const { birds, firstNew, seed, isParty, days, mood, trick } = look
@@ -399,7 +384,6 @@ export const flock = (look: Flock): { css: string; body: string; defs: string } 
   const patterns = new Set<string>()
   let css = ''
   let body = ''
-  let said = ''
 
   for (const flight of all) {
     const { index, home, length, acts, air } = flight
@@ -457,10 +441,7 @@ export const flock = (look: Flock): { css: string; body: string; defs: string } 
       index >= firstNew
         ? `<g style="${vars}"><g class="late" ${delay}>${life}</g><g class="early" ${delay}><g class="in${isEast ? ' east' : ''}" ${delay}><g style="${put(home)}"><g style="${face(isEast)}">${use('F', ' x="-20" y="-32"')}</g></g></g></g></g>`
         : `<g style="${vars}">${life}</g>`
-    if (isClicked) {
-      said = shout(flight, look)
-    }
   }
 
-  return { css, body: body + said, defs: defsFor([...gear], [...patterns]) }
+  return { css, body, defs: defsFor([...gear], [...patterns]) }
 }

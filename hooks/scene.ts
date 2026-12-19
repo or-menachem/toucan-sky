@@ -136,7 +136,7 @@ const confetti = (pieces: number): string => {
 
 const svg = (css: string, defs: string, body: string, start = ''): string =>
   `<svg xmlns="http://www.w3.org/2000/svg" ${FRAME}><style>${css}
-@media (prefers-reduced-motion:reduce){*:not(.t){animation:none!important}.say,.early{opacity:0}}</style>${defs}<g style="${start}" transform="translate(0 .5)" fill="none" stroke-width="1">${body}</g></svg>`
+@media (prefers-reduced-motion:reduce){*:not(.t){animation:none!important}.early{opacity:0}}</style>${defs}<g style="${start}" transform="translate(0 .5)" fill="none" stroke-width="1">${body}</g></svg>`
 
 const notes = (spots: readonly (readonly [number, number])[], gap: number, more = ''): string =>
   spots
